@@ -29,7 +29,7 @@ jobs:
           s = s.replace("release {", "release {\n            proguardFiles(getDefaultProguardFile(\"proguard-android-optimize.txt\"), \"proguard-rules.pro\")")
           open(p, "w").write(s)
           b = "android/build.gradle.kts"
-          bs = open(b).read() + "\nsubprojects { afterEvaluate { if (project.hasProperty(\"android\")) { extensions.configure<com.android.build.gradle.BaseExtension>(\"android\") { compileSdkVersion(35) } } } }\n"
+          bs = open(b).read() + "\nsubprojects { plugins.withId(\"com.android.library\") { extensions.configure<com.android.build.gradle.LibraryExtension>(\"android\") { compileSdk = 35 } } }\n"
           open(b, "w").write(bs)
           m = "android/app/src/main/AndroidManifest.xml"
           ms = open(m).read()
