@@ -1,14 +1,19 @@
 name: scoretest
-description: MICKSTER VAULT Live E-Sports & Auto Score Overlay
+description: MICKSTER ESPORTS - Live League & Anti-Cheat Platform
 publish_to: 'none'
-version: 2.0.0+2
+version: 3.0.0+3
 environment:
   sdk: '>=3.0.0 <4.0.0'
 dependencies:
   flutter:
     sdk: flutter
-  google_mlkit_text_recognition: ^0.13.0
-  path_provider: ^2.1.2
+  firebase_core: ^3.8.0
+  firebase_auth: ^5.3.3
+  cloud_firestore: ^5.5.0
+  firebase_database: ^11.1.6
+  flutter_webrtc: ^0.12.1
+  share_plus: ^10.1.2
+  confetti: ^0.8.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

@@ -1,248 +1,385 @@
 import 'dart:async';
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:confetti/confetti.dart';
+import 'services/firebase_service.dart';
+import 'services/league_service.dart';
+import 'screens/auth_and_admin.dart';
+import 'screens/live_watch_screen.dart';
 
-void main() => runApp(const MaterialApp(debugShowCheckedModeBanner: false, home: QuickScoreHome()));
-
-class QuickScoreHome extends StatefulWidget {
-  const QuickScoreHome({super.key});
-  @override
-  State<QuickScoreHome> createState() => _QuickScoreHomeState();
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await FirebaseService.init();
+  runApp(const MicksterEsportsApp());
 }
 
-class _QuickScoreHomeState extends State<QuickScoreHome> {
+class MicksterEsportsApp extends StatelessWidget {
+  const MicksterEsportsApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      title: 'MICKSTER ESPORTS',
+      theme: ThemeData.dark().copyWith(scaffoldBackgroundColor: const Color(0xFF0A0E17)),
+      home: AuthScreen(
+        onPlayerLogin: (uid, name) => PlayerDashboard(uid: uid, gamerName: name),
+      ),
+    );
+  }
+}
+
+class PlayerDashboard extends StatefulWidget {
+  final String uid;
+  final String gamerName;
+  const PlayerDashboard({super.key, required this.uid, required this.gamerName});
+
+  @override
+  State<PlayerDashboard> createState() => _PlayerDashboardState();
+}
+
+class _PlayerDashboardState extends State<PlayerDashboard> {
   static const platform = MethodChannel('com.mickster.scoretest/screen');
-  final _textRecognizer = TextRecognizer(script: TextRecognitionScript.latin);
-
-  final _p1Ctrl = TextEditingController();
-  final _p2Ctrl = TextEditingController();
-
-  bool _hasOverlay = false;
-  bool _isLive = false;
-  int _hScore = 0;
-  int _aScore = 0;
-  String _status = "READY";
-  String _debugOcr = "Gusa START, kisha fungua eFootball";
-  Timer? _timer;
-
-  String get _p1Name => _p1Ctrl.text.trim().isEmpty ? "Player 1" : _p1Ctrl.text.trim();
-  String get _p2Name => _p2Ctrl.text.trim().isEmpty ? "Player 2" : _p2Ctrl.text.trim();
+  Timer? _syncTimer;
+  String? _activeMatchId;
+  Map<String, dynamic>? _activeMatchData;
+  late ConfettiController _confetti;
 
   @override
   void initState() {
     super.initState();
-    _checkPerm();
+    _confetti = ConfettiController(duration: const Duration(seconds: 4));
+    _syncTimer = Timer.periodic(const Duration(seconds: 3), (_) => _syncOverlayToFirebase());
   }
 
-  Future<void> _checkPerm() async {
+  Future<void> _syncOverlayToFirebase() async {
+    if (_activeMatchId == null || _activeMatchData == null) return;
     try {
-      final ok = await platform.invokeMethod('checkOverlayPermission');
-      setState(() => _hasOverlay = ok == true);
-    } catch (_) {}
-  }
+      final res = await platform.invokeMethod('syncOverlayEvents');
+      if (res is Map) {
+        int h = res['homeScore'] ?? 0;
+        int a = res['awayScore'] ?? 0;
+        bool ft = res['isFullTime'] == true;
+        List events = res['events'] ?? [];
 
-  Future<void> _askOverlay() async {
-    await platform.invokeMethod('requestOverlayPermission');
-    await Future.delayed(const Duration(seconds: 2));
-    _checkPerm();
-  }
-
-  Future<void> _toggleStart() async {
-    if (_isLive) {
-      _timer?.cancel();
-      await platform.invokeMethod('stopMatch');
-      setState(() {
-        _isLive = false;
-        _status = "FINISHED";
-        _debugOcr = "Mechi imesimamishwa.";
-      });
-      return;
-    }
-
-    await _checkPerm();
-    if (!_hasOverlay) {
-      await _askOverlay();
-      return;
-    }
-
-    try {
-      final ok = await platform.invokeMethod('startMatch', {"home": _p1Name, "away": _p2Name});
-      if (ok == true) {
-        setState(() {
-          _isLive = true;
-          _hScore = 0;
-          _aScore = 0;
-          _status = "LIVE";
-          _debugOcr = "Inasoma ubao wa eFootball kila sekunde 2...";
+        await FirebaseService.rtdb.ref('live_scores/$_activeMatchId').set({
+          'homeScore': h,
+          'awayScore': a,
+          'status': ft ? 'FULL_TIME' : 'LIVE',
         });
-        _timer?.cancel();
-        _timer = Timer.periodic(const Duration(seconds: 2), (_) => _readScore());
-      }
-    } catch (e) {
-      setState(() => _debugOcr = "Error: $e");
-    }
-  }
 
-  Future<void> _readScore() async {
-    if (!_isLive) return;
-    try {
-      final String? path = await platform.invokeMethod('grabFrame');
-      if (path == null) return;
+        for (var ev in events) {
+          await FirebaseService.db.collection('anti_cheat_logs').add(Map<String, dynamic>.from(ev));
+        }
 
-      final rec = await _textRecognizer.processImage(InputImage.fromFilePath(path));
-      final f = File(path);
-      if (await f.exists()) await f.delete();
-
-      String raw = rec.text.toUpperCase().replaceAll('\n', ' ').trim();
-      if (raw.isEmpty) return;
-
-      setState(() => _debugOcr = "Ubao: $raw");
-
-      // Safisha herufi zinazofanana na namba kwenye ubao (mfano CAN O 1 ARS -> CAN 0 1 ARS)
-      String clean = raw.replaceAllMapped(RegExp(r'\b([A-Z]{2,4})\s+([O0-9IL]{1,2})\s+([O0-9IL]{1,2})\s+([A-Z]{2,4})\b'), (m) {
-        String g1 = m.group(2)!.replaceAll('O', '0').replaceAll('I', '1').replaceAll('L', '1');
-        String g2 = m.group(3)!.replaceAll('O', '0').replaceAll('I', '1').replaceAll('L', '1');
-        return "${m.group(1)} $g1 $g2 ${m.group(4)}";
-      });
-
-      Match? match = RegExp(r'\b[A-Z]{2,4}\s+(\d{1,2})\s+(\d{1,2})\s+[A-Z]{2,4}\b').firstMatch(clean) ??
-          RegExp(r'\b(\d{1,2})\s*[-:]\s*(\d{1,2})\b').firstMatch(clean);
-
-      if (match != null) {
-        int h = int.parse(match.group(1)!);
-        int a = int.parse(match.group(2)!);
-        bool ft = raw.contains("FULL") || raw.contains("RESULT") || raw.contains("FINAL");
-        String st = ft ? "FULL TIME" : "LIVE";
-
-        if (h <= 20 && a <= 20 && (h != _hScore || a != _aScore || st != _status)) {
-          setState(() {
-            _hScore = h;
-            _aScore = a;
-            _status = st;
-          });
-          await platform.invokeMethod('updateScore', {"home": h, "away": a, "status": st});
+        if (ft) {
+          final m = _activeMatchData!;
+          _activeMatchId = null;
+          await LeagueService.finalizeMatchResult(m['id'], m['league_id'], m['home_id'], m['away_id'], h, a);
         }
       }
     } catch (_) {}
   }
 
+  Future<void> _startHomeMatch(String matchId, Map<String, dynamic> m) async {
+    final ok = await platform.invokeMethod('launchMatchOverlay', {
+      'matchId': matchId,
+      'home': m['home_name'],
+      'away': m['away_name'],
+    });
+    if (ok == true) {
+      setState(() {
+        _activeMatchId = matchId;
+        _activeMatchData = {...m, 'id': matchId};
+      });
+      await FirebaseService.db.collection('matches').doc(matchId).update({'status': 'LIVE'});
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Overlay Imewaka! Fungua eFootball na uguse START juu ya skrini.")));
+      }
+    }
+  }
+
+  void _showCreateLeagueDialog() {
+    final nameCtrl = TextEditingController();
+    int maxP = 8;
+    showDialog(
+      context: context,
+      builder: (_) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          backgroundColor: const Color(0xFF131A2A),
+          title: const Text("ANZISHA LIGI MPYA", style: TextStyle(color: Colors.cyanAccent, fontSize: 16)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: nameCtrl, decoration: const InputDecoration(hintText: "Jina la Ligi (mfano: MBEYA CUP)")),
+              const SizedBox(height: 14),
+              DropdownButton<int>(
+                value: maxP,
+                isExpanded: true,
+                items: const [
+                  DropdownMenuItem(value: 8, child: Text("Wachezaji 8 (8 Players)")),
+                  DropdownMenuItem(value: 16, child: Text("Wachezaji 16 (16 Players)")),
+                ],
+                onChanged: (v) => setS(() => maxP = v ?? 8),
+              ),
+              const Text("Ligi itafutika yenyewe baada ya siku 7 ikiwa haijaisha.", style: TextStyle(color: Colors.white38, fontSize: 11)),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("GHAIRI")),
+            ElevatedButton(
+              onPressed: () async {
+                if (nameCtrl.text.trim().isEmpty) return;
+                final code = await LeagueService.createLeague(nameCtrl.text.trim(), maxP, widget.uid, widget.gamerName);
+                if (ctx.mounted) Navigator.pop(ctx);
+                Share.share("Jiunge na ligi yangu ya ${nameCtrl.text.trim()} kwenye MICKSTER ESPORTS! Tumia Code: $code");
+              },
+              child: const Text("UNDA LIGI"),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showJoinLeagueDialog() {
+    final codeCtrl = TextEditingController();
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF131A2A),
+        title: const Text("JIUNGE NA LIGI (CODE)", style: TextStyle(color: Colors.cyanAccent, fontSize: 16)),
+        content: TextField(controller: codeCtrl, decoration: const InputDecoration(hintText: "Weka Invite Code (mfano: MV-8492)")),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("GHAIRI")),
+          ElevatedButton(
+            onPressed: () async {
+              final msg = await LeagueService.joinLeague(codeCtrl.text, widget.uid, widget.gamerName);
+              if (ctx.mounted) Navigator.pop(ctx);
+              if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg == "OK" ? "Umejiunga kikamilifu!" : msg)));
+            },
+            child: const Text("JIUNGE"),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   void dispose() {
-    _timer?.cancel();
-    _textRecognizer.close();
-    _p1Ctrl.dispose();
-    _p2Ctrl.dispose();
+    _syncTimer?.cancel();
+    _confetti.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFF0A0E17),
-      appBar: AppBar(
-        backgroundColor: Colors.black,
-        title: const Text("MICKSTER AUTO-SCORE", style: TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold)),
-        actions: [
-          IconButton(
-            icon: Icon(_hasOverlay ? Icons.check_circle : Icons.error, color: _hasOverlay ? Colors.greenAccent : Colors.orangeAccent),
-            onPressed: _askOverlay,
-          )
-        ],
-      ),
-      body: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            if (!_hasOverlay)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: ElevatedButton.icon(
-                  onPressed: _askOverlay,
-                  icon: const Icon(Icons.layers),
-                  label: const Text("RUHUSU OVERLAY KWANZA"),
-                  style: ElevatedButton.styleFrom(backgroundColor: Colors.orangeAccent, foregroundColor: Colors.black),
-                ),
+    return DefaultTabController(
+      length: 3,
+      child: Stack(
+        children: [
+          Scaffold(
+            appBar: AppBar(
+              backgroundColor: Colors.black,
+              title: Text("MICKSTER ESPORTS • ${widget.gamerName}", style: const TextStyle(color: Colors.cyanAccent, fontSize: 15, fontWeight: FontWeight.bold)),
+              actions: [
+                IconButton(icon: const Icon(Icons.add_circle, color: Colors.cyanAccent), tooltip: "Unda Ligi", onPressed: _showCreateLeagueDialog),
+                IconButton(icon: const Icon(Icons.group_add, color: Colors.greenAccent), tooltip: "Jiunge na Code", onPressed: _showJoinLeagueDialog),
+              ],
+              bottom: const TabBar(
+                indicatorColor: Colors.cyanAccent,
+                tabs: [Tab(text: "LIGI & FIXTURES"), Tab(text: "LIVE & OPPONENTS"), Tab(text: "MABINGWA 🏆")],
               ),
-            Row(
+            ),
+            body: TabBarView(
               children: [
-                Expanded(
-                  child: TextField(
-                    controller: _p1Ctrl,
-                    style: const TextStyle(color: Colors.white),
-                    decoration: InputDecoration(
-                      hintText: "Player 1 (Optional)",
-                      hintStyle: const TextStyle(color: Colors.white38, fontSize: 13),
-                      filled: true,
-                      fillColor: const Color(0xFF131A2A),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
-                    ),
-                  ),
+                // TAB 1: LIGI ZANGU, STANDINGS & FIXTURES
+                StreamBuilder<QuerySnapshot>(
+                  stream: FirebaseService.db.collection('leagues').where('players', arrayContains: widget.uid).snapshots(),
+                  builder: (ctx, snap) {
+                    if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+                    final leagues = snap.data!.docs;
+                    if (leagues.isEmpty) {
+                      return Center(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Text("Huna ligi bado. Unda au jiunge na Code!", style: TextStyle(color: Colors.white54)),
+                            const SizedBox(height: 12),
+                            ElevatedButton(onPressed: _showCreateLeagueDialog, child: const Text("ANZISHA LIGI (8 / 16)")),
+                          ],
+                        ),
+                      );
+                    }
+                    return ListView.builder(
+                      padding: const EdgeInsets.all(12),
+                      itemCount: leagues.length,
+                      itemBuilder: (_, i) {
+                        final l = leagues[i].data() as Map<String, dynamic>;
+                        final lId = leagues[i].id;
+                        return Card(
+                          color: const Color(0xFF131A2A),
+                          margin: const EdgeInsets.only(bottom: 14),
+                          child: ExpansionTile(
+                            title: Text("${l['name']} [${l['invite_code']}]", style: const TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold)),
+                            subtitle: Text("Wachezaji: ${(l['players'] as List).length}/${l['max_players']} • ${l['status']}", style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                            trailing: IconButton(
+                              icon: const Icon(Icons.share, color: Colors.white70),
+                              onPressed: () => Share.share("Jiunge na ${l['name']} kwenye MICKSTER ESPORTS! Code: ${l['invite_code']}"),
+                            ),
+                            children: [
+                              // STANDINGS MINI-TABLE
+                              StreamBuilder<QuerySnapshot>(
+                                stream: FirebaseService.db.collection('leagues').doc(lId).collection('standings').orderBy('points', descending: true).snapshots(),
+
+                                builder: (_, stSnap) {
+                                  if (!stSnap.hasData) return const SizedBox();
+                                  return Column(
+                                    children: [
+                                      const Padding(
+                                        padding: EdgeInsets.all(6),
+                                        child: Text("MSIMAMO (STANDINGS)", style: TextStyle(color: Colors.orangeAccent, fontWeight: FontWeight.bold, fontSize: 12)),
+                                      ),
+                                      ...stSnap.data!.docs.asMap().entries.map((e) {
+                                        final row = e.value.data() as Map<String, dynamic>;
+                                        return ListTile(
+                                          dense: true,
+                                          leading: Text("#${e.key + 1}", style: const TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold)),
+                                          title: Text(row['gamerName'], style: const TextStyle(color: Colors.white)),
+                                          trailing: Text("P:${row['played']}  GD:${(row['gf'] ?? 0) - (row['ga'] ?? 0)}  PTS:${row['points']}", style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                                        );
+                                      }),
+                                    ],
+                                  );
+                                },
+                              ),
+                              StreamBuilder<QuerySnapshot>(
+                                stream: FirebaseService.db.collection('matches').where('league_id', isEqualTo: lId).snapshots(),
+                                builder: (_, mSnap) {
+                                  if (!mSnap.hasData) return const SizedBox();
+                                  return Column(
+                                    children: [
+                                      const Divider(),
+                                      const Text("RATIBA YA MECHI (FIXTURES)", style: TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold, fontSize: 12)),
+                                      ...mSnap.data!.docs.map((mDoc) {
+                                        final m = mDoc.data() as Map<String, dynamic>;
+                                        final bool isHome = m['home_id'] == widget.uid;
+                                        return ListTile(
+                                          title: Text("${m['home_name']}  ${m['home_score']} - ${m['away_score']}  ${m['away_name']}", style: const TextStyle(color: Colors.white, fontSize: 13)),
+                                          subtitle: Text(m['status'], style: const TextStyle(color: Colors.white38, fontSize: 11)),
+                                          trailing: isHome && m['status'] != 'FULL_TIME'
+                                              ? ElevatedButton(
+                                                  onPressed: () => _startHomeMatch(mDoc.id, m),
+                                                  style: ElevatedButton.styleFrom(backgroundColor: Colors.cyanAccent, foregroundColor: Colors.black),
+                                                  child: const Text("START MATCH", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                                                )
+                                              : OutlinedButton(
+                                                  onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => LiveWatchScreen(matchId: mDoc.id, homeName: m['home_name'], awayName: m['away_name'], currentUserName: widget.gamerName))),
+                                                  child: const Text("WATCH", style: TextStyle(fontSize: 11)),
+                                                ),
+                                        );
+                                      }),
+                                    ],
+                                  );
+                                },
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    );
+                  },
                 ),
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 10),
-                  child: Text("VS", style: TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold)),
-                ),
-                Expanded(
-                  child: TextField(
-                    controller: _p2Ctrl,
-                    style: const TextStyle(color: Colors.white),
-                    decoration: InputDecoration(
-                      hintText: "Player 2 (Optional)",
-                      hintStyle: const TextStyle(color: Colors.white38, fontSize: 13),
-                      filled: true,
-                      fillColor: const Color(0xFF131A2A),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
+
+                ListView(
+                  padding: const EdgeInsets.all(12),
+                  children: [
+                    const Text("MECHI ZINAZOENDELEA LIVE", style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
+                    StreamBuilder<QuerySnapshot>(
+                      stream: FirebaseService.db.collection('matches').where('status', isEqualTo: 'LIVE').snapshots(),
+                      builder: (_, snap) {
+                        if (!snap.hasData || snap.data!.docs.isEmpty) return const Padding(padding: EdgeInsets.all(16), child: Text("Hakuna mechi Live kwa sasa.", style: TextStyle(color: Colors.white38)));
+                        return Column(
+                          children: snap.data!.docs.map((d) {
+                            final m = d.data() as Map<String, dynamic>;
+                            return Card(
+                              color: const Color(0xFF131A2A),
+                              child: ListTile(
+                                leading: const Icon(Icons.live_tv, color: Colors.redAccent),
+                                title: Text("${m['home_name']} vs ${m['away_name']}", style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                                trailing: ElevatedButton(
+                                  onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => LiveWatchScreen(matchId: d.id, homeName: m['home_name'], awayName: m['away_name'], currentUserName: widget.gamerName))),
+                                  child: const Text("WATCH"),
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        );
+                      },
                     ),
-                  ),
+                    const Divider(height: 30),
+                    const Text("FIND OPPONENT (WACHEZAJI ONLINE)", style: TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold)),
+                    StreamBuilder<QuerySnapshot>(
+                      stream: FirebaseService.db.collection('users').where('is_online', isEqualTo: true).limit(30).snapshots(),
+                      builder: (_, snap) {
+                        if (!snap.hasData) return const SizedBox();
+                        return Column(
+                          children: snap.data!.docs.where((d) => d.id != widget.uid).map((d) {
+                            final u = d.data() as Map<String, dynamic>;
+                            return ListTile(
+                              leading: const Icon(Icons.circle, color: Colors.greenAccent, size: 12),
+                              title: Text(u['gamer_name'] ?? 'Player', style: const TextStyle(color: Colors.white)),
+                              subtitle: Text("Simu: ${u['phone']} • Trust: ${u['trust_score']}%", style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                            );
+                          }).toList(),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+                StreamBuilder<QuerySnapshot>(
+                  stream: FirebaseService.db.collection('announcements').orderBy('created_at', descending: true).snapshots(),
+                  builder: (_, snap) {
+                    if (!snap.hasData || snap.data!.docs.isEmpty) return const Center(child: Text("Hakuna bingwa aliyetangazwa bado.", style: TextStyle(color: Colors.white38)));
+                    return ListView.builder(
+                      padding: const EdgeInsets.all(14),
+                      itemCount: snap.data!.docs.length,
+                      itemBuilder: (_, i) {
+                        final a = snap.data!.docs[i].data() as Map<String, dynamic>;
+                        return Card(
+                          color: const Color(0xFF1A2236),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Colors.amber)),
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              children: [
+                                const Icon(Icons.emoji_events, color: Colors.amber, size: 50),
+                                const SizedBox(height: 8),
+                                Text(a['title'] ?? '', textAlign: TextAlign.center, style: const TextStyle(color: Colors.amber, fontWeight: FontWeight.bold, fontSize: 16)),
+                                const SizedBox(height: 8),
+                                Text(a['message'] ?? '', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 14)),
+                                const SizedBox(height: 12),
+                                ElevatedButton.icon(
+                                  onPressed: () { _confetti.play(); Share.share("${a['title']}\n${a['message']} - MICKSTER ESPORTS!"); },
+                                  icon: const Icon(Icons.celebration),
+                                  label: const Text("SHANGILIA & SHARE"),
+                                  style: ElevatedButton.styleFrom(backgroundColor: Colors.amber, foregroundColor: Colors.black),
+                                )
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    );
+                  },
                 ),
               ],
             ),
-            const SizedBox(height: 28),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: const Color(0xFF131A2A),
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: _isLive ? Colors.cyanAccent : Colors.white12, width: 2),
-              ),
-              child: Column(
-                children: [
-                  Text(_status, style: TextStyle(color: _isLive ? Colors.redAccent : Colors.cyanAccent, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 12),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    children: [
-                      Text(_p1Name, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
-                      Text("$_hScore  -  $_aScore", style: const TextStyle(color: Colors.cyanAccent, fontSize: 40, fontWeight: FontWeight.bold)),
-                      Text(_p2Name, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 30),
-            SizedBox(
-              width: double.infinity,
-              height: 56,
-              child: ElevatedButton.icon(
-                onPressed: _toggleStart,
-                icon: Icon(_isLive ? Icons.stop : Icons.play_arrow, size: 28),
-                label: Text(_isLive ? "STOP MATCH" : "START", style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _isLive ? Colors.redAccent : Colors.cyanAccent,
-                  foregroundColor: _isLive ? Colors.white : Colors.black,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                ),
-              ),
-            ),
-            const SizedBox(height: 20),
-            Text(_debugOcr, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white54, fontSize: 12)),
-          ],
-        ),
+          ),
+          Align(alignment: Alignment.topCenter, child: ConfettiWidget(confettiController: _confetti, blastDirectionality: BlastDirectionality.explosive)),
+        ],
       ),
     );
   }
