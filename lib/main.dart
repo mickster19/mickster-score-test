@@ -4,117 +4,136 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 
-void main() => runApp(const MaterialApp(debugShowCheckedModeBanner: false, home: MicksterLeagueHome()));
+void main() => runApp(const MaterialApp(debugShowCheckedModeBanner: false, home: QuickScoreHome()));
 
-class MicksterLeagueHome extends StatefulWidget {
-  const MicksterLeagueHome({super.key});
+class QuickScoreHome extends StatefulWidget {
+  const QuickScoreHome({super.key});
   @override
-  State<MicksterLeagueHome> createState() => _MicksterLeagueHomeState();
+  State<QuickScoreHome> createState() => _QuickScoreHomeState();
 }
 
-class _MicksterLeagueHomeState extends State<MicksterLeagueHome> {
+class _QuickScoreHomeState extends State<QuickScoreHome> {
   static const platform = MethodChannel('com.mickster.scoretest/screen');
   final _textRecognizer = TextRecognizer(script: TextRecognitionScript.latin);
-  bool _hasOverlayPerm = false;
-  bool _isMatchActive = false;
-  int _activeMatchIndex = -1;
-  Timer? _ocrTimer;
-  String _lastOcrLog = "Tayari kuanza mechi...";
 
-  final List<Map<String, dynamic>> _matches = [
-    {"id": "MV-01", "home": "MICKSTER", "away": "SIMBA_PRO", "hScore": 0, "aScore": 0, "status": "READY", "viewers": 142},
-    {"id": "MV-02", "home": "YANGA_KING", "away": "AZAM_FC", "hScore": 2, "aScore": 1, "status": "LIVE 68'", "viewers": 89},
-    {"id": "MV-03", "home": "ARSENAL_TZ", "away": "MBEYA_CITY", "hScore": 1, "aScore": 1, "status": "LIVE 42'", "viewers": 64},
-  ];
+  final _p1Ctrl = TextEditingController();
+  final _p2Ctrl = TextEditingController();
+
+  bool _hasOverlay = false;
+  bool _isLive = false;
+  int _hScore = 0;
+  int _aScore = 0;
+  String _status = "READY";
+  String _debugOcr = "Gusa START, kisha fungua eFootball";
+  Timer? _timer;
+
+  String get _p1Name => _p1Ctrl.text.trim().isEmpty ? "Player 1" : _p1Ctrl.text.trim();
+  String get _p2Name => _p2Ctrl.text.trim().isEmpty ? "Player 2" : _p2Ctrl.text.trim();
 
   @override
   void initState() {
     super.initState();
-    _checkPerms();
+    _checkPerm();
   }
 
-  Future<void> _checkPerms() async {
+  Future<void> _checkPerm() async {
     try {
-      final bool granted = await platform.invokeMethod('checkOverlayPermission');
-      setState(() => _hasOverlayPerm = granted);
+      final ok = await platform.invokeMethod('checkOverlayPermission');
+      setState(() => _hasOverlay = ok == true);
     } catch (_) {}
   }
 
-  Future<void> _requestOverlay() async {
+  Future<void> _askOverlay() async {
     await platform.invokeMethod('requestOverlayPermission');
     await Future.delayed(const Duration(seconds: 2));
-    _checkPerms();
+    _checkPerm();
   }
 
-  Future<void> _startMatch(int index) async {
-    await _checkPerms();
-    if (!_hasOverlayPerm) {
-      await _requestOverlay();
+  Future<void> _toggleStart() async {
+    if (_isLive) {
+      _timer?.cancel();
+      await platform.invokeMethod('stopMatch');
+      setState(() {
+        _isLive = false;
+        _status = "FINISHED";
+        _debugOcr = "Mechi imesimamishwa.";
+      });
       return;
     }
-    final match = _matches[index];
+
+    await _checkPerm();
+    if (!_hasOverlay) {
+      await _askOverlay();
+      return;
+    }
+
     try {
-      final bool started = await platform.invokeMethod('startMatch', {"home": match["home"], "away": match["away"]});
-      if (started) {
+      final ok = await platform.invokeMethod('startMatch', {"home": _p1Name, "away": _p2Name});
+      if (ok == true) {
         setState(() {
-          _isMatchActive = true;
-          _activeMatchIndex = index;
-          _matches[index]["status"] = "LIVE";
-          _lastOcrLog = "Overlay imewaka! Fungua eFootball sasa.";
+          _isLive = true;
+          _hScore = 0;
+          _aScore = 0;
+          _status = "LIVE";
+          _debugOcr = "Inasoma ubao wa eFootball kila sekunde 2...";
         });
-        _ocrTimer?.cancel();
-        _ocrTimer = Timer.periodic(const Duration(seconds: 3), (_) => _scanScoreboard());
+        _timer?.cancel();
+        _timer = Timer.periodic(const Duration(seconds: 2), (_) => _readScore());
       }
     } catch (e) {
-      setState(() => _lastOcrLog = "Hitilafu: $e");
+      setState(() => _debugOcr = "Error: $e");
     }
   }
 
-  Future<void> _stopMatch() async {
-    _ocrTimer?.cancel();
-    await platform.invokeMethod('stopMatch');
-    setState(() {
-      if (_activeMatchIndex != -1) _matches[_activeMatchIndex]["status"] = "FINISHED";
-      _isMatchActive = false;
-      _activeMatchIndex = -1;
-      _lastOcrLog = "Mechi imesimamishwa.";
-    });
-  }
-
-  Future<void> _scanScoreboard() async {
-    if (!_isMatchActive || _activeMatchIndex == -1) return;
+  Future<void> _readScore() async {
+    if (!_isLive) return;
     try {
       final String? path = await platform.invokeMethod('grabFrame');
       if (path == null) return;
-      final recognized = await _textRecognizer.processImage(InputImage.fromFilePath(path));
-      final text = recognized.text.toUpperCase();
-      setState(() {
-        _lastOcrLog = text.replaceAll('\n', ' ').trim();
-        if (_lastOcrLog.length > 70) _lastOcrLog = _lastOcrLog.substring(0, 70);
+
+      final rec = await _textRecognizer.processImage(InputImage.fromFilePath(path));
+      final f = File(path);
+      if (await f.exists()) await f.delete();
+
+      String raw = rec.text.toUpperCase().replaceAll('\n', ' ').trim();
+      if (raw.isEmpty) return;
+
+      setState(() => _debugOcr = "Ubao: $raw");
+
+      // Safisha herufi zinazofanana na namba kwenye ubao (mfano CAN O 1 ARS -> CAN 0 1 ARS)
+      String clean = raw.replaceAllMapped(RegExp(r'\b([A-Z]{2,4})\s+([O0-9IL]{1,2})\s+([O0-9IL]{1,2})\s+([A-Z]{2,4})\b'), (m) {
+        String g1 = m.group(2)!.replaceAll('O', '0').replaceAll('I', '1').replaceAll('L', '1');
+        String g2 = m.group(3)!.replaceAll('O', '0').replaceAll('I', '1').replaceAll('L', '1');
+        return "${m.group(1)} $g1 $g2 ${m.group(4)}";
       });
-      Match? m = RegExp(r'\b(\d{1,2})\s*[-:]\s*(\d{1,2})\b').firstMatch(text);
-      if (m != null) {
-        int h = int.parse(m.group(1)!);
-        int a = int.parse(m.group(2)!);
-        String st = (text.contains("FULL TIME") || text.contains("MATCH RESULT")) ? "FULL TIME" : "LIVE";
-        if (h <= 15 && a <= 15) {
+
+      Match? match = RegExp(r'\b[A-Z]{2,4}\s+(\d{1,2})\s+(\d{1,2})\s+[A-Z]{2,4}\b').firstMatch(clean) ??
+          RegExp(r'\b(\d{1,2})\s*[-:]\s*(\d{1,2})\b').firstMatch(clean);
+
+      if (match != null) {
+        int h = int.parse(match.group(1)!);
+        int a = int.parse(match.group(2)!);
+        bool ft = raw.contains("FULL") || raw.contains("RESULT") || raw.contains("FINAL");
+        String st = ft ? "FULL TIME" : "LIVE";
+
+        if (h <= 20 && a <= 20 && (h != _hScore || a != _aScore || st != _status)) {
           setState(() {
-            _matches[_activeMatchIndex]["hScore"] = h;
-            _matches[_activeMatchIndex]["aScore"] = a;
-            _matches[_activeMatchIndex]["status"] = st;
+            _hScore = h;
+            _aScore = a;
+            _status = st;
           });
           await platform.invokeMethod('updateScore', {"home": h, "away": a, "status": st});
         }
       }
-      final f = File(path);
-      if (await f.exists()) await f.delete();
     } catch (_) {}
   }
 
   @override
   void dispose() {
-    _ocrTimer?.cancel();
+    _timer?.cancel();
     _textRecognizer.close();
+    _p1Ctrl.dispose();
+    _p2Ctrl.dispose();
     super.dispose();
   }
 
@@ -124,65 +143,107 @@ class _MicksterLeagueHomeState extends State<MicksterLeagueHome> {
       backgroundColor: const Color(0xFF0A0E17),
       appBar: AppBar(
         backgroundColor: Colors.black,
-        title: const Text("MICKSTER VAULT LIVE", style: TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold)),
-        actions: [IconButton(icon: Icon(_hasOverlayPerm ? Icons.verified_user : Icons.warning, color: Colors.orangeAccent), onPressed: _requestOverlay)],
+        title: const Text("MICKSTER AUTO-SCORE", style: TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold)),
+        actions: [
+          IconButton(
+            icon: Icon(_hasOverlay ? Icons.check_circle : Icons.error, color: _hasOverlay ? Colors.greenAccent : Colors.orangeAccent),
+            onPressed: _askOverlay,
+          )
+        ],
       ),
-      body: Column(children: [
-        if (!_hasOverlayPerm)
-          Container(
-            color: Colors.orange.withOpacity(0.2),
-            padding: const EdgeInsets.all(12),
-            child: Row(children: [
-              const Expanded(child: Text("Bonyeza RUHUSU kuwasha Overlay juu ya eFootball.", style: TextStyle(color: Colors.orangeAccent, fontSize: 12))),
-              ElevatedButton(onPressed: _requestOverlay, child: const Text("RUHUSU"))
-            ]),
-          ),
-        Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.all(14),
-            itemCount: _matches.length,
-            itemBuilder: (ctx, i) {
-              final m = _matches[i];
-              final live = _isMatchActive && _activeMatchIndex == i;
-              return Card(
-                color: const Color(0xFF131A2A),
-                margin: const EdgeInsets.only(bottom: 12),
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(children: [
-                    Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                      Text(m["id"], style: const TextStyle(color: Colors.white38)),
-                      Text(m["status"], style: const TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold)),
-                    ]),
-                    const SizedBox(height: 10),
-                    Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
-                      Text(m["home"], style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                      Text("${m['hScore']} - ${m['aScore']}", style: const TextStyle(color: Colors.cyanAccent, fontSize: 24, fontWeight: FontWeight.bold)),
-                      Text(m["away"], style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                    ]),
-                    const SizedBox(height: 12),
-                    Row(children: [
-                      Expanded(
-                        child: ElevatedButton(
-                          onPressed: live ? _stopMatch : () => _startMatch(i),
-                          style: ElevatedButton.styleFrom(backgroundColor: live ? Colors.red : Colors.cyanAccent, foregroundColor: Colors.black),
-                          child: Text(live ? "STOP MATCH" : "START MATCH", style: const TextStyle(fontWeight: FontWeight.bold)),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      OutlinedButton(
-                        onPressed: () => showDialog(context: context, builder: (_) => AlertDialog(backgroundColor: Colors.black, title: Text("${m['home']} vs ${m['away']}", style: const TextStyle(color: Colors.cyanAccent)), content: Text("Matokeo Live: ${m['hScore']} - ${m['aScore']}\nWatazamaji: ${m['viewers']}", style: const TextStyle(color: Colors.white)))),
-                        child: const Text("WATCH", style: TextStyle(color: Colors.white)),
-                      )
-                    ])
-                  ]),
+      body: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (!_hasOverlay)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: ElevatedButton.icon(
+                  onPressed: _askOverlay,
+                  icon: const Icon(Icons.layers),
+                  label: const Text("RUHUSU OVERLAY KWANZA"),
+                  style: ElevatedButton.styleFrom(backgroundColor: Colors.orangeAccent, foregroundColor: Colors.black),
                 ),
-              );
-            },
-          ),
+              ),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _p1Ctrl,
+                    style: const TextStyle(color: Colors.white),
+                    decoration: InputDecoration(
+                      hintText: "Player 1 (Optional)",
+                      hintStyle: const TextStyle(color: Colors.white38, fontSize: 13),
+                      filled: true,
+                      fillColor: const Color(0xFF131A2A),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
+                    ),
+                  ),
+                ),
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 10),
+                  child: Text("VS", style: TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold)),
+                ),
+                Expanded(
+                  child: TextField(
+                    controller: _p2Ctrl,
+                    style: const TextStyle(color: Colors.white),
+                    decoration: InputDecoration(
+                      hintText: "Player 2 (Optional)",
+                      hintStyle: const TextStyle(color: Colors.white38, fontSize: 13),
+                      filled: true,
+                      fillColor: const Color(0xFF131A2A),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 28),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: const Color(0xFF131A2A),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: _isLive ? Colors.cyanAccent : Colors.white12, width: 2),
+              ),
+              child: Column(
+                children: [
+                  Text(_status, style: TextStyle(color: _isLive ? Colors.redAccent : Colors.cyanAccent, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    children: [
+                      Text(_p1Name, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+                      Text("$_hScore  -  $_aScore", style: const TextStyle(color: Colors.cyanAccent, fontSize: 40, fontWeight: FontWeight.bold)),
+                      Text(_p2Name, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 30),
+            SizedBox(
+              width: double.infinity,
+              height: 56,
+              child: ElevatedButton.icon(
+                onPressed: _toggleStart,
+                icon: Icon(_isLive ? Icons.stop : Icons.play_arrow, size: 28),
+                label: Text(_isLive ? "STOP MATCH" : "START", style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _isLive ? Colors.redAccent : Colors.cyanAccent,
+                  foregroundColor: _isLive ? Colors.white : Colors.black,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            Text(_debugOcr, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white54, fontSize: 12)),
+          ],
         ),
-        Container(width: double.infinity, color: Colors.black, padding: const EdgeInsets.all(8), child: Text("OCR: $_lastOcrLog", style: const TextStyle(color: Colors.white38, fontSize: 11))),
-      ]),
+      ),
     );
   }
 }

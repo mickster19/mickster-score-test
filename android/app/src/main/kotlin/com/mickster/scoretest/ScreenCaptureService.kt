@@ -164,7 +164,7 @@ class ScreenCaptureService : Service() {
         val bmp = Bitmap.createBitmap(screenWidth + rowPad / p.pixelStride, screenHeight, Bitmap.Config.ARGB_8888)
         bmp.copyPixelsFromBuffer(p.buffer)
         img.close()
-        val crop = Bitmap.createBitmap(bmp, 0, 0, screenWidth, screenHeight)
+        val crop = Bitmap.createBitmap(bmp, 0, 0, (screenWidth * 0.55).toInt(), (screenHeight * 0.28).toInt())
         val f = File(cacheDir, "live_${System.currentTimeMillis()}.jpg")
         FileOutputStream(f).use { crop.compress(Bitmap.CompressFormat.JPEG, 85, it) }
         return f.absolutePath
