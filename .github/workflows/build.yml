@@ -28,6 +28,7 @@ jobs:
           s = s.replace("release {", "release {\n            proguardFiles(getDefaultProguardFile(\"proguard-android-optimize.txt\"), \"proguard-rules.pro\")")
           open(p, "w").write(s)
           '
+          python3 -c 'm="android/app/src/main/AndroidManifest.xml"; ms=open(m).read(); ms=ms.replace("<application", "<uses-permission android:name=\"android.permission.SYSTEM_ALERT_WINDOW\"/><uses-permission android:name=\"android.permission.FOREGROUND_SERVICE\"/><uses-permission android:name=\"android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION\"/><application").replace("</application>", "<service android:name=\".ScreenCaptureService\" android:foregroundServiceType=\"mediaProjection\" android:exported=\"false\"/></application>"); open(m,"w").write(ms)'
       - run: flutter pub get
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
