@@ -25,7 +25,7 @@ class LeagueService {
       'created_at': FieldValue.serverTimestamp(),
     });
 
-    await doc.collection('standings').doc(userId).set({
+    await _db.collection('leagues').doc(doc.id).collection('standings').doc(userId).set({
       'userId': userId, 'gamerName': gamerName,
       'played': 0, 'won': 0, 'drawn': 0, 'lost': 0, 'gf': 0, 'ga': 0, 'points': 0,
     });
@@ -48,7 +48,7 @@ class LeagueService {
 
     players.add(userId);
     await doc.reference.update({'players': players});
-    await doc.collection('standings').doc(userId).set({
+    await _db.collection('leagues').doc(doc.id).collection('standings').doc(userId).set({
       'userId': userId, 'gamerName': gamerName,
       'played': 0, 'won': 0, 'drawn': 0, 'lost': 0, 'gf': 0, 'ga': 0, 'points': 0,
     });

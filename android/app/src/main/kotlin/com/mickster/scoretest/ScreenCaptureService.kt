@@ -109,12 +109,9 @@ class ScreenCaptureService : Service() {
 
     private fun logEvent(type: String, detail: String) {
         eventHistory.add(mapOf(
-            "matchId" to currentMatchId,
-            "type" to type,
-            "homeScore" to homeScore,
-            "awayScore" to awayScore,
-            "detail" to detail,
-            "time" to System.currentTimeMillis()
+            "matchId" to currentMatchId, "type" to type,
+            "homeScore" to homeScore, "awayScore" to awayScore,
+            "detail" to detail, "time" to System.currentTimeMillis()
         ))
     }
 
@@ -123,22 +120,15 @@ class ScreenCaptureService : Service() {
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         wm.defaultDisplay.getRealMetrics(metrics)
-        w = metrics.widthPixels
-        h = metrics.heightPixels
-        dpi = metrics.densityDpi
+        w = metrics.widthPixels; h = metrics.heightPixels; dpi = metrics.densityDpi
 
-        imageReader?.close()
-        virtualDisplay?.release()
+        imageReader?.close(); virtualDisplay?.release()
         imageReader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
         virtualDisplay = mediaProjection?.createVirtualDisplay(
-            "MVScreen", w, h, dpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            imageReader?.surface, null, null
+            "MVScreen", w, h, dpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, imageReader?.surface, null, null
         )
 
-        homeScore = 0; awayScore = 0
-        isHalfTimeLogged = false; isFullTimeLogged = false
-        isScanning = true
+        homeScore = 0; awayScore = 0; isHalfTimeLogged = false; isFullTimeLogged = false; isScanning = true
         logEvent("KICKOFF", "Mechi imeanza ($homeName vs $awayName)")
 
         scoreTv?.text = "● $homeName 0 - 0 $awayName "
@@ -150,17 +140,11 @@ class ScreenCaptureService : Service() {
     }
 
     private fun finishMatch() {
-        if (isScanning && !isFullTimeLogged) {
-            logEvent("EARLY_FINISH", "Mchezaji amemaliza mechi kabla ya Full Time ($homeScore - $awayScore)")
-        } else {
-            logEvent("FULL_TIME", "Mechi imekamilika ($homeScore - $awayScore)")
-        }
+        if (isScanning && !isFullTimeLogged) logEvent("EARLY_FINISH", "Mechi imemalizwa mapema ($homeScore - $awayScore)")
+        else logEvent("FULL_TIME", "Mechi imekamilika ($homeScore - $awayScore)")
         isScanning = false
         handler.removeCallbacks(scanTask)
-        virtualDisplay?.release()
-        imageReader?.close()
-        mediaProjection?.stop()
-        mediaProjection = null
+        virtualDisplay?.release(); imageReader?.close(); mediaProjection?.stop(); mediaProjection = null
         scoreTv?.text = "✔ FT $homeName $homeScore - $awayScore $awayName "
         scoreTv?.setTextColor(Color.GREEN)
         actionBtn?.text = "START"
@@ -173,10 +157,7 @@ class ScreenCaptureService : Service() {
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
             type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = 20
-        }
+        ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = 20 }
 
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -186,8 +167,7 @@ class ScreenCaptureService : Service() {
         }
 
         eyeBtn = TextView(this).apply {
-            text = "👁️ "
-            textSize = 16f
+            text = "👁️ "; textSize = 16f
             setOnClickListener {
                 isMinimized = !isMinimized
                 scoreTv?.visibility = if (isMinimized) View.GONE else View.VISIBLE
@@ -197,28 +177,19 @@ class ScreenCaptureService : Service() {
         }
 
         scoreTv = TextView(this).apply {
-            text = "$homeName 0 - 0 $awayName "
-            setTextColor(Color.WHITE)
-            textSize = 13f
-            setTypeface(null, Typeface.BOLD)
+            text = "$homeName 0 - 0 $awayName "; setTextColor(Color.WHITE); textSize = 13f; setTypeface(null, Typeface.BOLD)
         }
 
         actionBtn = Button(this).apply {
-            text = "START"
-            textSize = 11f
-            setTextColor(Color.BLACK)
-            setBackgroundColor(Color.parseColor("#00E5FF"))
-            setPadding(18, 4, 18, 4)
-            minimumHeight = 0; minHeight = 0
+            text = "START"; textSize = 11f; setTextColor(Color.BLACK); setBackgroundColor(Color.parseColor("#00E5FF"))
+            setPadding(18, 4, 18, 4); minimumHeight = 0; minHeight = 0
             setOnClickListener {
                 if (isScanning) finishMatch()
                 else startActivity(Intent(this@ScreenCaptureService, PermissionBridgeActivity::class.java).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
             }
         }
 
-        bar.addView(eyeBtn)
-        bar.addView(scoreTv)
-        bar.addView(actionBtn)
+        bar.addView(eyeBtn); bar.addView(scoreTv); bar.addView(actionBtn)
 
         var ix = 0; var iy = 0; var tx = 0f; var ty = 0f
         bar.setOnTouchListener { _, e ->
@@ -242,9 +213,7 @@ class ScreenCaptureService : Service() {
             val fullBmp = Bitmap.createBitmap(bmp, 0, 0, w, h)
 
             recognizer.process(InputImage.fromBitmap(fullBmp, 0)).addOnSuccessListener { visionText ->
-
                 val raw = visionText.text.uppercase().replace("\n", " ")
-
                 if (raw.contains("DISCONNECT") || raw.contains("ABANDONED") || raw.contains("YOU WIN")) {
                     logEvent("DISCONNECT_CHEAT", "Mpinzani amekimbia mechi / mtandao umekatika!")
                 }
@@ -253,16 +222,13 @@ class ScreenCaptureService : Service() {
                     isHalfTimeLogged = true
                     logEvent("HALF_TIME", "Mapumziko ($homeScore - $awayScore)")
                 }
-
                 val cleaned = raw.replace(Regex("\\b([A-Z]{2,4})\\s+([O0-9IL]{1,2})\\s+([O0-9IL]{1,2})\\s+([A-Z]{2,4})\\b")) { m ->
                     val g1 = m.groupValues[2].replace("O", "0").replace("I", "1").replace("L", "1")
                     val g2 = m.groupValues[3].replace("O", "0").replace("I", "1").replace("L", "1")
                     "${m.groupValues[1]} $g1 $g2 ${m.groupValues[4]}"
                 }
-
                 val match = Regex("\\b[A-Z]{2,4}\\s+(\\d{1,2})\\s+(\\d{1,2})\\s+[A-Z]{2,4}\\b").find(cleaned)
                     ?: Regex("\\b(\\d{1,2})\\s*[-:]\\s*(\\d{1,2})\\b").find(cleaned)
-
                 if (match != null) {
                     val g1 = match.groupValues[1].toIntOrNull() ?: 0
                     val g2 = match.groupValues[2].toIntOrNull() ?: 0
@@ -270,10 +236,7 @@ class ScreenCaptureService : Service() {
                         if (g1 > homeScore) { homeScore = g1; logEvent("GOAL_HOME", "Goli la $homeName ($homeScore - $awayScore)") }
                         if (g2 > awayScore) { awayScore = g2; logEvent("GOAL_AWAY", "Goli la $awayName ($homeScore - $awayScore)") }
                         val ft = raw.contains("FULL TIME") || raw.contains("MATCH RESULT")
-                        if (ft && !isFullTimeLogged) {
-                            isFullTimeLogged = true
-                            logEvent("FULL_TIME", "Full Time ($homeScore - $awayScore)")
-                        }
+                        if (ft && !isFullTimeLogged) { isFullTimeLogged = true; logEvent("FULL_TIME", "Full Time ($homeScore - $awayScore)") }
                         scoreTv?.text = if (ft) "✔ FT $homeName $homeScore - $awayScore $awayName " else "● $homeName $homeScore - $awayScore $awayName "
                         if (ft) scoreTv?.setTextColor(Color.GREEN)
                     }
@@ -284,8 +247,7 @@ class ScreenCaptureService : Service() {
 
     override fun onDestroy() {
         if (isScanning && !isFullTimeLogged) logEvent("DISCONNECT_CHEAT", "Overlay imefungwa katikati ya mechi!")
-        isScanning = false
-        handler.removeCallbacks(scanTask)
+        isScanning = false; handler.removeCallbacks(scanTask)
         if (overlayView != null) windowManager?.removeView(overlayView)
         virtualDisplay?.release(); imageReader?.close(); mediaProjection?.stop()
         super.onDestroy()
