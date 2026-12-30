@@ -31,6 +31,17 @@ jobs:
           python3 -c 'm="android/app/src/main/AndroidManifest.xml"; ms=open(m).read(); ms=ms.replace("<application", "<uses-permission android:name=\"android.permission.SYSTEM_ALERT_WINDOW\"/><uses-permission android:name=\"android.permission.FOREGROUND_SERVICE\"/><uses-permission android:name=\"android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION\"/><application").replace("</application>", "<service android:name=\".ScreenCaptureService\" android:foregroundServiceType=\"mediaProjection\" android:exported=\"false\"/></application>"); open(m,"w").write(ms)'
           echo 'dependencies { implementation("com.google.mlkit:text-recognition:16.0.1") }' >> android/app/build.gradle.kts
           python3 -c 'g="android/app/build.gradle.kts"; gs=open(g).read().replace("flutter.compileSdkVersion","35").replace("flutter.targetSdkVersion","35").replace("flutter.minSdkVersion","23"); open(g,"w").write(gs)'
+          cat << 'KTS' >> android/build.gradle.kts
+subprojects {
+    afterEvaluate {
+        if (project.hasProperty("android")) {
+            extensions.configure<com.android.build.gradle.BaseExtension>("android") {
+                compileSdkVersion(35)
+            }
+        }
+    }
+}
+KTS
       - run: flutter pub get
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
