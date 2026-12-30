@@ -23,14 +23,12 @@ jobs:
           rm -rf temp_flutter
           echo "-dontwarn com.google.mlkit.**" > android/app/proguard-rules.pro
           echo 'dependencies { implementation("com.google.mlkit:text-recognition:16.0.1") }' >> android/app/build.gradle.kts
+          echo 'gradle.beforeProject { plugins.withId("com.android.library") { extensions.configure<com.android.build.gradle.LibraryExtension>("android") { compileSdk = 35 } } }' >> android/settings.gradle.kts
           python3 -c '
           p = "android/app/build.gradle.kts"
           s = open(p).read().replace("flutter.compileSdkVersion","35").replace("flutter.targetSdkVersion","35").replace("flutter.minSdkVersion","23")
           s = s.replace("release {", "release {\n            proguardFiles(getDefaultProguardFile(\"proguard-android-optimize.txt\"), \"proguard-rules.pro\")")
           open(p, "w").write(s)
-          b = "android/build.gradle.kts"
-          bs = open(b).read() + "\nsubprojects { plugins.withId(\"com.android.library\") { extensions.configure<com.android.build.gradle.LibraryExtension>(\"android\") { compileSdk = 35 } } }\n"
-          open(b, "w").write(bs)
           m = "android/app/src/main/AndroidManifest.xml"
           ms = open(m).read()
           perms = "<uses-permission android:name=\"android.permission.SYSTEM_ALERT_WINDOW\"/><uses-permission android:name=\"android.permission.FOREGROUND_SERVICE\"/><uses-permission android:name=\"android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION\"/><uses-permission android:name=\"android.permission.RECORD_AUDIO\"/><uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\"/><uses-permission android:name=\"android.permission.INTERNET\"/>"
