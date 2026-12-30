@@ -1,4 +1,4 @@
-name: Build Test APK
+name: Build MICKSTER ESPORTS APK
 on:
   push:
     branches: [ main ]
@@ -22,29 +22,25 @@ jobs:
           cd ..
           rm -rf temp_flutter
           echo "-dontwarn com.google.mlkit.**" > android/app/proguard-rules.pro
+          echo 'dependencies { implementation("com.google.mlkit:text-recognition:16.0.1") }' >> android/app/build.gradle.kts
           python3 -c '
           p = "android/app/build.gradle.kts"
-          s = open(p).read()
+          s = open(p).read().replace("flutter.compileSdkVersion","35").replace("flutter.targetSdkVersion","35").replace("flutter.minSdkVersion","23")
           s = s.replace("release {", "release {\n            proguardFiles(getDefaultProguardFile(\"proguard-android-optimize.txt\"), \"proguard-rules.pro\")")
           open(p, "w").write(s)
+          b = "android/build.gradle.kts"
+          bs = open(b).read() + "\nsubprojects { afterEvaluate { if (project.hasProperty(\"android\")) { extensions.configure<com.android.build.gradle.BaseExtension>(\"android\") { compileSdkVersion(35) } } } }\n"
+          open(b, "w").write(bs)
+          m = "android/app/src/main/AndroidManifest.xml"
+          ms = open(m).read()
+          perms = "<uses-permission android:name=\"android.permission.SYSTEM_ALERT_WINDOW\"/><uses-permission android:name=\"android.permission.FOREGROUND_SERVICE\"/><uses-permission android:name=\"android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION\"/><uses-permission android:name=\"android.permission.RECORD_AUDIO\"/><uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\"/><uses-permission android:name=\"android.permission.INTERNET\"/>"
+          comps = "<service android:name=\".ScreenCaptureService\" android:foregroundServiceType=\"mediaProjection\" android:exported=\"false\"/><activity android:name=\".PermissionBridgeActivity\" android:theme=\"@android:style/Theme.Translucent.NoTitleBar\" android:exported=\"false\"/></application>"
+          ms = ms.replace("<application", perms + "<application").replace("</application>", comps)
+          open(m, "w").write(ms)
           '
-          python3 -c 'm="android/app/src/main/AndroidManifest.xml"; ms=open(m).read(); ms=ms.replace("<application", "<uses-permission android:name=\"android.permission.SYSTEM_ALERT_WINDOW\"/><uses-permission android:name=\"android.permission.FOREGROUND_SERVICE\"/><uses-permission android:name=\"android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION\"/><application").replace("</application>", "<service android:name=\".ScreenCaptureService\" android:foregroundServiceType=\"mediaProjection\" android:exported=\"false\"/></application>"); open(m,"w").write(ms)'
-          echo 'dependencies { implementation("com.google.mlkit:text-recognition:16.0.1") }' >> android/app/build.gradle.kts
-          python3 -c 'g="android/app/build.gradle.kts"; gs=open(g).read().replace("flutter.compileSdkVersion","35").replace("flutter.targetSdkVersion","35").replace("flutter.minSdkVersion","23"); open(g,"w").write(gs)'
-          cat << 'KTS' >> android/build.gradle.kts
-subprojects {
-    afterEvaluate {
-        if (project.hasProperty("android")) {
-            extensions.configure<com.android.build.gradle.BaseExtension>("android") {
-                compileSdkVersion(35)
-            }
-        }
-    }
-}
-KTS
       - run: flutter pub get
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:
-          name: mickster-score-test-apk
+          name: mickster-esports-v1.0.2-apk
           path: build/app/outputs/flutter-apk/app-release.apk
