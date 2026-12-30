@@ -29,6 +29,7 @@ jobs:
           open(p, "w").write(s)
           '
           python3 -c 'm="android/app/src/main/AndroidManifest.xml"; ms=open(m).read(); ms=ms.replace("<application", "<uses-permission android:name=\"android.permission.SYSTEM_ALERT_WINDOW\"/><uses-permission android:name=\"android.permission.FOREGROUND_SERVICE\"/><uses-permission android:name=\"android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION\"/><application").replace("</application>", "<service android:name=\".ScreenCaptureService\" android:foregroundServiceType=\"mediaProjection\" android:exported=\"false\"/></application>"); open(m,"w").write(ms)'
+          echo 'dependencies { implementation("com.google.mlkit:text-recognition:16.0.1") }' >> android/app/build.gradle.kts
       - run: flutter pub get
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
