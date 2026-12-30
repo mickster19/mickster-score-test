@@ -21,8 +21,10 @@ jobs:
           cp -rn android ios web linux macos windows test analysis_options.yaml .gitignore .metadata ../ 2>/dev/null || true
           cd ..
           rm -rf temp_flutter
+          echo "-dontwarn com.google.mlkit.**" >> android/app/proguard-rules.pro
+          sed -i 's/release {/release {\n            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"/g' android/app/build.gradle.kts 2>/dev/null || sed -i 's/release {/release {\n            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"/g' android/app/build.gradle
       - run: flutter pub get
-      - run: flutter build apk --release --no-shrink
+      - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:
           name: mickster-score-test-apk
