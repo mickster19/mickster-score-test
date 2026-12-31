@@ -1,4 +1,4 @@
-name: Build MICKSTER ESPORTS APK
+name: Build MV eSports APK
 on:
   push:
     branches: [ main ]
@@ -23,16 +23,24 @@ jobs:
           rm -rf temp_flutter
           echo "-dontwarn com.google.mlkit.**" > android/app/proguard-rules.pro
           echo 'dependencies { implementation("com.google.mlkit:text-recognition:16.0.1") }' >> android/app/build.gradle.kts
-                    python3 -c '
+          python3 -c '
           p = "android/app/build.gradle.kts"
           s = open(p).read().replace("flutter.compileSdkVersion","35").replace("flutter.targetSdkVersion","35").replace("flutter.minSdkVersion","23")
           s = s.replace("release {", "release {\n            proguardFiles(getDefaultProguardFile(\"proguard-android-optimize.txt\"), \"proguard-rules.pro\")")
           open(p, "w").write(s)
           m = "android/app/src/main/AndroidManifest.xml"
-          ms = open(m).read()
-          perms = "<uses-permission android:name=\"android.permission.SYSTEM_ALERT_WINDOW\"/><uses-permission android:name=\"android.permission.FOREGROUND_SERVICE\"/><uses-permission android:name=\"android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION\"/><uses-permission android:name=\"android.permission.RECORD_AUDIO\"/><uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\"/><uses-permission android:name=\"android.permission.INTERNET\"/>"
-          comps = "<service android:name=\".ScreenCaptureService\" android:foregroundServiceType=\"mediaProjection\" android:exported=\"false\"/><activity android:name=\".PermissionBridgeActivity\" android:theme=\"@android:style/Theme.Translucent.NoTitleBar\" android:exported=\"false\"/></application>"
-          ms = ms.replace("<application", perms + "<application").replace("</application>", comps)
+          ms = open(m).read().replace("android:label=\"scoretest\"", "android:label=\"MV eSports\"")
+          perms = """    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
+              <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+              <uses-permission android:name="android.permission.INTERNET"/>\n"""
+          comps = """        <service android:name=".ScreenCaptureService" android:foregroundServiceType="dataSync|mediaProjection" android:exported="false"/>
+                  <activity android:name=".PermissionBridgeActivity" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:exported="false"/>
+              </application>"""
+          ms = ms.replace("<application", perms + "    <application").replace("</application>", comps)
           open(m, "w").write(ms)
           '
       - run: flutter pub get
@@ -40,5 +48,5 @@ jobs:
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:
-          name: mickster-esports-v1.0.2-apk
+          name: mv-esports-v1.0.2-apk
           path: build/app/outputs/flutter-apk/app-release.apk

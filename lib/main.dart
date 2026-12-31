@@ -24,7 +24,7 @@ class MicksterEsportsApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'MICKSTER ESPORTS',
+      title: 'MV eSports',
       theme: ThemeData.dark().copyWith(scaffoldBackgroundColor: const Color(0xFF0A0E17)),
       home: StreamBuilder<User?>(
         stream: FirebaseService.auth.authStateChanges(),
@@ -134,6 +134,7 @@ class _PlayerDashboardState extends State<PlayerDashboard> {
   void _showCreateLeagueDialog() {
     final nameCtrl = TextEditingController();
     int maxP = 8;
+    String lType = "LEAGUE";
     showDialog(
       context: context,
       builder: (_) => StatefulBuilder(
@@ -153,6 +154,15 @@ class _PlayerDashboardState extends State<PlayerDashboard> {
                 ],
                 onChanged: (v) => setS(() => maxP = v ?? 8),
               ),
+              const SizedBox(height: 10),
+              DropdownButton<String>(
+                value: lType, isExpanded: true,
+                items: const [
+                  DropdownMenuItem(value: "LEAGUE", child: Text("Ligi ya Kawaida (Points & Standings)")),
+                  DropdownMenuItem(value: "KNOCKOUT", child: Text("Mtoano (Ukifungwa Unatoka)")),
+                ],
+                onChanged: (v) => setS(() => lType = v ?? "LEAGUE"),
+              ),
               const Text("Utapata Code ya Namba 6. Ligi itafutika baada ya siku 7 ikiwa haijaisha.", style: TextStyle(color: Colors.white38, fontSize: 11)),
             ],
           ),
@@ -161,9 +171,9 @@ class _PlayerDashboardState extends State<PlayerDashboard> {
             ElevatedButton(
               onPressed: () async {
                 if (nameCtrl.text.trim().isEmpty) return;
-                final code = await LeagueService.createLeague(nameCtrl.text.trim(), maxP, widget.uid, widget.gamerName);
+                final code = await LeagueService.createLeague(nameCtrl.text.trim(), maxP, lType, widget.uid, widget.gamerName);
                 if (ctx.mounted) Navigator.pop(ctx);
-                Share.share("Jiunge na ligi yangu ya ${nameCtrl.text.trim()} kwenye MICKSTER ESPORTS! Code (Namba 6): $code");
+                Share.share("Jiunge na ligi yangu ya ${nameCtrl.text.trim()} kwenye MV eSports! Code (Namba 6): $code");
               },
               child: const Text("UNDA LIGI"),
             ),
@@ -217,7 +227,7 @@ class _PlayerDashboardState extends State<PlayerDashboard> {
           Scaffold(
             appBar: AppBar(
               backgroundColor: Colors.black,
-              title: const Text("MICKSTER ESPORTS", style: TextStyle(color: Colors.cyanAccent, fontSize: 17, fontWeight: FontWeight.bold)),
+              title: const Text("MV eSports", style: TextStyle(color: Colors.cyanAccent, fontSize: 17, fontWeight: FontWeight.bold)),
               bottom: const TabBar(
                 isScrollable: true,
                 indicatorColor: Colors.cyanAccent,
@@ -279,7 +289,7 @@ class _PlayerDashboardState extends State<PlayerDashboard> {
                                 subtitle: Text("Wachezaji: ${(l['players'] as List).length}/${l['max_players']} • ${l['status']}", style: const TextStyle(color: Colors.white54, fontSize: 12)),
                                 trailing: IconButton(
                                   icon: const Icon(Icons.share, color: Colors.white70),
-                                  onPressed: () => Share.share("Jiunge na ${l['name']} kwenye MICKSTER ESPORTS! Code (Namba 6): ${l['invite_code']}"),
+                                  onPressed: () => Share.share("Jiunge na ${l['name']} kwenye MV eSports! Code (Namba 6): ${l['invite_code']}"),
                                 ),
                                 children: [
                                   StreamBuilder<QuerySnapshot>(
@@ -413,7 +423,7 @@ class _PlayerDashboardState extends State<PlayerDashboard> {
                                 Text(a['message'] ?? '', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 14)),
                                 const SizedBox(height: 12),
                                 ElevatedButton.icon(
-                                  onPressed: () { _confetti.play(); Share.share("${a['title']}\n${a['message']} - MICKSTER ESPORTS!"); },
+                                  onPressed: () { _confetti.play(); Share.share("${a['title']}\n${a['message']} - MV eSports!"); },
                                   icon: const Icon(Icons.celebration),
                                   label: const Text("SHANGILIA & SHARE"),
                                   style: ElevatedButton.styleFrom(backgroundColor: Colors.amber, foregroundColor: Colors.black),

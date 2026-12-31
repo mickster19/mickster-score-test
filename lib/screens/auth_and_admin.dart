@@ -79,7 +79,7 @@ class _AuthScreenState extends State<AuthScreen> {
           child: Column(children: [
             const Icon(Icons.sports_esports, color: Colors.cyanAccent, size: 64),
             const SizedBox(height: 10),
-            const Text("MICKSTER ESPORTS", style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold, letterSpacing: 1.5)),
+            const Text("MV eSports", style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold, letterSpacing: 1.5)),
             const Text("Official eFootball League & Live Platform", style: TextStyle(color: Colors.white54, fontSize: 12)),
             const SizedBox(height: 28),
             if (!_isLogin) ...[
