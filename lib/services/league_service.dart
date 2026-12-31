@@ -5,14 +5,14 @@ import 'firebase_service.dart';
 class LeagueService {
   static final _db = FirebaseService.db;
 
-  static String _generateCode() {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  // Namba 6 pekee bila herufi (mfano: 482915)
+  static String _generate6DigitCode() {
     final rnd = Random();
-    return 'MV-${List.generate(4, (_) => chars[rnd.nextInt(chars.length)]).join()}';
+    return (100000 + rnd.nextInt(900000)).toString();
   }
 
   static Future<String> createLeague(String name, int maxPlayers, String userId, String gamerName) async {
-    final code = _generateCode();
+    final code = _generate6DigitCode();
     final expires = Timestamp.fromDate(DateTime.now().add(const Duration(days: 7)));
     final doc = await _db.collection('leagues').add({
       'name': name,
@@ -33,8 +33,9 @@ class LeagueService {
   }
 
   static Future<String> joinLeague(String code, String userId, String gamerName) async {
-    final snap = await _db.collection('leagues').where('invite_code', isEqualTo: code.toUpperCase().trim()).get();
-    if (snap.docs.isEmpty) return "Code ya ligi haipo!";
+    final cleanCode = code.trim();
+    final snap = await _db.collection('leagues').where('invite_code', isEqualTo: cleanCode).get();
+    if (snap.docs.isEmpty) return "Code ya ligi ($cleanCode) haipo!";
 
     final doc = snap.docs.first;
     final data = doc.data();
@@ -69,13 +70,17 @@ class LeagueService {
     int round = 1;
     for (int i = 0; i < playerIds.length; i++) {
       for (int j = i + 1; j < playerIds.length; j++) {
+        // Badilisha Home na Away kwa usawa
+        bool swap = (i + j) % 2 == 1;
+        String hId = swap ? playerIds[j] : playerIds[i];
+        String aId = swap ? playerIds[i] : playerIds[j];
         await _db.collection('matches').add({
           'league_id': leagueId,
           'round': round++,
-          'home_id': playerIds[i],
-          'home_name': names[playerIds[i]],
-          'away_id': playerIds[j],
-          'away_name': names[playerIds[j]],
+          'home_id': hId,
+          'home_name': names[hId],
+          'away_id': aId,
+          'away_name': names[aId],
           'home_score': 0,
           'away_score': 0,
           'status': 'SCHEDULED',
@@ -96,7 +101,7 @@ class LeagueService {
     final aRef = lRef.collection('standings').doc(awayId);
 
     int hPts = hScore > aScore ? 3 : (hScore == aScore ? 1 : 0);
-    int aPts = aScore > hScore ? 3 : (hScore == aScore ? 1 : 0);
+    int aPts = aScore > hScore ? 3 : (aScore == hScore ? 1 : 0);
 
     await hRef.update({
       'played': FieldValue.increment(1),
@@ -118,7 +123,6 @@ class LeagueService {
       'points': FieldValue.increment(aPts),
     });
 
-    // Kagua kama mechi zote za ligi zimeisha -> Tangaza Bingwa!
     final remaining = await _db.collection('matches').where('league_id', isEqualTo: leagueId).where('status', isNotEqualTo: 'FULL_TIME').get();
     if (remaining.docs.isEmpty) {
       final stSnap = await lRef.collection('standings').orderBy('points', descending: true).get();
@@ -129,12 +133,17 @@ class LeagueService {
         return ((b['gf'] as int) - (b['ga'] as int)).compareTo((a['gf'] as int) - (a['ga'] as int));
       });
 
+      String p1Id = list.isNotEmpty ? list[0]['userId'] : '';
       String p1 = list.isNotEmpty ? list[0]['gamerName'] : 'Champion';
       String p2 = list.length > 1 ? list[1]['gamerName'] : 'Runner-up';
       String p3 = list.length > 2 ? list[2]['gamerName'] : '3rd Place';
       final lData = (await lRef.get()).data();
 
-      await lRef.update({'status': 'COMPLETED', 'champion': p1, 'runner_up': p2, 'third_place': p3});
+      if (p1Id.isNotEmpty) {
+        await _db.collection('users').doc(p1Id).update({'trophies_won': FieldValue.increment(1)});
+      }
+
+      await lRef.update({'status': 'COMPLETED', 'champion_id': p1Id, 'champion': p1, 'runner_up': p2, 'third_place': p3});
       await _db.collection('announcements').add({
         'league_id': leagueId,
         'title': '🏆 BINGWA WA ${lData?['name'] ?? 'LIGI'} AMETANGAZWA!',

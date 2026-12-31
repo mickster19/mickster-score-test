@@ -3,6 +3,7 @@ package com.mickster.scoretest
 import android.app.*
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.graphics.*
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
@@ -44,6 +45,9 @@ class ScreenCaptureService : Service() {
     private var actionBtn: Button? = null
     private var isMinimized = false
 
+    private var lastFrameHash: Int = 0
+    private var identicalFramesCount: Int = 0
+
     private val handler = Handler(Looper.getMainLooper())
     private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     private var w = 1280
@@ -70,10 +74,16 @@ class ScreenCaptureService : Service() {
         }
         val notif = NotificationCompat.Builder(this, "mv_esports")
             .setContentTitle("MICKSTER ESPORTS Overlay")
-            .setContentText("Tayari kufuatilia mechi")
+            .setContentText("Gusa START ukiwa ndani ya eFootball")
             .setSmallIcon(android.R.drawable.ic_media_play)
             .build()
-        startForeground(101, notif)
+
+        // Anza kama dataSync foreground service kwanza ili isicrash kwenye Android 14/15 kabla ya MediaProjection
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(101, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else {
+            startForeground(101, notif)
+        }
         showFloatingBar()
     }
 
@@ -81,7 +91,7 @@ class ScreenCaptureService : Service() {
         intent?.getStringExtra("matchId")?.let { if (it.isNotEmpty()) currentMatchId = it }
         intent?.getStringExtra("homeName")?.let { if (it.isNotEmpty()) homeName = it }
         intent?.getStringExtra("awayName")?.let { if (it.isNotEmpty()) awayName = it }
-        scoreTv?.text = "$homeName $homeScore - $awayScore $awayName "
+        if (!isScanning) scoreTv?.text = "$homeName $homeScore - $awayScore $awayName "
 
         val rc = intent?.getIntExtra("resultCode", Activity.RESULT_CANCELED) ?: Activity.RESULT_CANCELED
         val data: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -92,17 +102,21 @@ class ScreenCaptureService : Service() {
         }
 
         if (rc == Activity.RESULT_OK && data != null) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
                 val notif = NotificationCompat.Builder(this, "mv_esports")
-                    .setContentTitle("MICKSTER ESPORTS LIVE")
+                    .setContentTitle("MICKSTER ESPORTS LIVE SCAN")
                     .setContentText("$homeName vs $awayName")
                     .setSmallIcon(android.R.drawable.ic_media_play)
                     .build()
-                startForeground(101, notif, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(101, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+                }
+                val pm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                mediaProjection = pm.getMediaProjection(rc, data)
+                startProjectionNow()
+            } catch (e: Exception) {
+                logEvent("ERROR", "MediaProjection error: ${e.message}")
             }
-            val pm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            mediaProjection = pm.getMediaProjection(rc, data)
-            startProjectionNow()
         }
         return START_NOT_STICKY
     }
@@ -129,6 +143,7 @@ class ScreenCaptureService : Service() {
         )
 
         homeScore = 0; awayScore = 0; isHalfTimeLogged = false; isFullTimeLogged = false; isScanning = true
+        identicalFramesCount = 0
         logEvent("KICKOFF", "Mechi imeanza ($homeName vs $awayName)")
 
         scoreTv?.text = "● $homeName 0 - 0 $awayName "
@@ -208,16 +223,27 @@ class ScreenCaptureService : Service() {
         try {
             val plane = img.planes[0]
             val pad = plane.rowStride - plane.pixelStride * w
+
             val bmp = Bitmap.createBitmap(w + pad / plane.pixelStride, h, Bitmap.Config.ARGB_8888)
             bmp.copyPixelsFromBuffer(plane.buffer)
             val fullBmp = Bitmap.createBitmap(bmp, 0, 0, w, h)
+
+            val centerPixelHash = fullBmp.getPixel(w / 2, h / 2) + fullBmp.getPixel(w / 4, h / 4)
+            if (centerPixelHash == lastFrameHash) {
+                identicalFramesCount++
+                if (identicalFramesCount == 12) {
+                    logEvent("FREEZE_CHEAT", "Skrini imeganda au mchezaji ametoka nje ya game!")
+                }
+            } else {
+                lastFrameHash = centerPixelHash
+                identicalFramesCount = 0
+            }
 
             recognizer.process(InputImage.fromBitmap(fullBmp, 0)).addOnSuccessListener { visionText ->
                 val raw = visionText.text.uppercase().replace("\n", " ")
                 if (raw.contains("DISCONNECT") || raw.contains("ABANDONED") || raw.contains("YOU WIN")) {
                     logEvent("DISCONNECT_CHEAT", "Mpinzani amekimbia mechi / mtandao umekatika!")
                 }
-
                 if (!isHalfTimeLogged && (raw.contains("HALF TIME") || raw.contains("1ST HALF"))) {
                     isHalfTimeLogged = true
                     logEvent("HALF_TIME", "Mapumziko ($homeScore - $awayScore)")

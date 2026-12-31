@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:confetti/confetti.dart';
@@ -8,6 +9,7 @@ import 'services/firebase_service.dart';
 import 'services/league_service.dart';
 import 'screens/auth_and_admin.dart';
 import 'screens/live_watch_screen.dart';
+import 'screens/profile_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -24,8 +26,30 @@ class MicksterEsportsApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       title: 'MICKSTER ESPORTS',
       theme: ThemeData.dark().copyWith(scaffoldBackgroundColor: const Color(0xFF0A0E17)),
-      home: AuthScreen(
-        onPlayerLogin: (uid, name) => PlayerDashboard(uid: uid, gamerName: name),
+      home: StreamBuilder<User?>(
+        stream: FirebaseService.auth.authStateChanges(),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Scaffold(body: Center(child: CircularProgressIndicator(color: Colors.cyanAccent)));
+          }
+          final user = snapshot.data;
+          if (user == null) {
+            return AuthScreen(onPlayerLogin: (uid, name) => PlayerDashboard(uid: uid, gamerName: name));
+          }
+          if (user.email?.toLowerCase() == "micksterdesign@gmail.com") {
+            return const AdminDashboardScreen();
+          }
+          return FutureBuilder<DocumentSnapshot>(
+            future: FirebaseService.db.collection('users').doc(user.uid).get(),
+            builder: (context, docSnap) {
+              if (!docSnap.hasData) {
+                return const Scaffold(body: Center(child: CircularProgressIndicator(color: Colors.cyanAccent)));
+              }
+              final gName = (docSnap.data?.data() as Map<String, dynamic>?)?['gamer_name'] ?? user.email?.split('@')[0] ?? 'Player';
+              return PlayerDashboard(uid: user.uid, gamerName: gName);
+            },
+          );
+        },
       ),
     );
   }
@@ -65,9 +89,7 @@ class _PlayerDashboardState extends State<PlayerDashboard> {
         List events = res['events'] ?? [];
 
         await FirebaseService.rtdb.ref('live_scores/$_activeMatchId').set({
-          'homeScore': h,
-          'awayScore': a,
-          'status': ft ? 'FULL_TIME' : 'LIVE',
+          'homeScore': h, 'awayScore': a, 'status': ft ? 'FULL_TIME' : 'LIVE',
         });
 
         for (var ev in events) {
@@ -84,20 +106,28 @@ class _PlayerDashboardState extends State<PlayerDashboard> {
   }
 
   Future<void> _startHomeMatch(String matchId, Map<String, dynamic> m) async {
-    final ok = await platform.invokeMethod('launchMatchOverlay', {
-      'matchId': matchId,
-      'home': m['home_name'],
-      'away': m['away_name'],
-    });
-    if (ok == true) {
-      setState(() {
-        _activeMatchId = matchId;
-        _activeMatchData = {...m, 'id': matchId};
+    try {
+      final ok = await platform.invokeMethod('launchMatchOverlay', {
+        'matchId': matchId,
+        'home': m['home_name'],
+        'away': m['away_name'],
       });
-      await FirebaseService.db.collection('matches').doc(matchId).update({'status': 'LIVE'});
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Overlay Imewaka! Fungua eFootball na uguse START juu ya skrini.")));
+      if (ok == true) {
+        setState(() {
+          _activeMatchId = matchId;
+          _activeMatchData = {...m, 'id': matchId};
+        });
+        await FirebaseService.db.collection('matches').doc(matchId).update({'status': 'LIVE'});
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Overlay Imewaka! Fungua eFootball na uguse START juu ya skrini.")));
+        }
+      } else {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Ruhusu 'Display over other apps' kwanza kisha gusa START MATCH tena!")));
+        }
       }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Error: $e")));
     }
   }
 
@@ -109,22 +139,21 @@ class _PlayerDashboardState extends State<PlayerDashboard> {
       builder: (_) => StatefulBuilder(
         builder: (ctx, setS) => AlertDialog(
           backgroundColor: const Color(0xFF131A2A),
-          title: const Text("ANZISHA LIGI MPYA", style: TextStyle(color: Colors.cyanAccent, fontSize: 16)),
+          title: const Text("CREATE LEAGUE", style: TextStyle(color: Colors.cyanAccent, fontSize: 16, fontWeight: FontWeight.bold)),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(controller: nameCtrl, decoration: const InputDecoration(hintText: "Jina la Ligi (mfano: MBEYA CUP)")),
               const SizedBox(height: 14),
               DropdownButton<int>(
-                value: maxP,
-                isExpanded: true,
+                value: maxP, isExpanded: true,
                 items: const [
                   DropdownMenuItem(value: 8, child: Text("Wachezaji 8 (8 Players)")),
                   DropdownMenuItem(value: 16, child: Text("Wachezaji 16 (16 Players)")),
                 ],
                 onChanged: (v) => setS(() => maxP = v ?? 8),
               ),
-              const Text("Ligi itafutika yenyewe baada ya siku 7 ikiwa haijaisha.", style: TextStyle(color: Colors.white38, fontSize: 11)),
+              const Text("Utapata Code ya Namba 6. Ligi itafutika baada ya siku 7 ikiwa haijaisha.", style: TextStyle(color: Colors.white38, fontSize: 11)),
             ],
           ),
           actions: [
@@ -134,7 +163,7 @@ class _PlayerDashboardState extends State<PlayerDashboard> {
                 if (nameCtrl.text.trim().isEmpty) return;
                 final code = await LeagueService.createLeague(nameCtrl.text.trim(), maxP, widget.uid, widget.gamerName);
                 if (ctx.mounted) Navigator.pop(ctx);
-                Share.share("Jiunge na ligi yangu ya ${nameCtrl.text.trim()} kwenye MICKSTER ESPORTS! Tumia Code: $code");
+                Share.share("Jiunge na ligi yangu ya ${nameCtrl.text.trim()} kwenye MICKSTER ESPORTS! Code (Namba 6): $code");
               },
               child: const Text("UNDA LIGI"),
             ),
@@ -150,8 +179,13 @@ class _PlayerDashboardState extends State<PlayerDashboard> {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: const Color(0xFF131A2A),
-        title: const Text("JIUNGE NA LIGI (CODE)", style: TextStyle(color: Colors.cyanAccent, fontSize: 16)),
-        content: TextField(controller: codeCtrl, decoration: const InputDecoration(hintText: "Weka Invite Code (mfano: MV-8492)")),
+        title: const Text("JOIN NEW WITH CODE", style: TextStyle(color: Colors.greenAccent, fontSize: 16, fontWeight: FontWeight.bold)),
+        content: TextField(
+          controller: codeCtrl,
+          keyboardType: TextInputType.number,
+          maxLength: 6,
+          decoration: const InputDecoration(hintText: "Weka Namba 6 (mfano: 482915)"),
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("GHAIRI")),
           ElevatedButton(
@@ -177,122 +211,137 @@ class _PlayerDashboardState extends State<PlayerDashboard> {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: Stack(
         children: [
           Scaffold(
             appBar: AppBar(
               backgroundColor: Colors.black,
-              title: Text("MICKSTER ESPORTS • ${widget.gamerName}", style: const TextStyle(color: Colors.cyanAccent, fontSize: 15, fontWeight: FontWeight.bold)),
-              actions: [
-                IconButton(icon: const Icon(Icons.add_circle, color: Colors.cyanAccent), tooltip: "Unda Ligi", onPressed: _showCreateLeagueDialog),
-                IconButton(icon: const Icon(Icons.group_add, color: Colors.greenAccent), tooltip: "Jiunge na Code", onPressed: _showJoinLeagueDialog),
-              ],
+              title: const Text("MICKSTER ESPORTS", style: TextStyle(color: Colors.cyanAccent, fontSize: 17, fontWeight: FontWeight.bold)),
               bottom: const TabBar(
+                isScrollable: true,
                 indicatorColor: Colors.cyanAccent,
-                tabs: [Tab(text: "LIGI & FIXTURES"), Tab(text: "LIVE & OPPONENTS"), Tab(text: "MABINGWA 🏆")],
+                tabs: [
+                  Tab(text: "LEAGUES"),
+                  Tab(text: "LIVE & OPPONENTS"),
+                  Tab(text: "MABINGWA 🏆"),
+                  Tab(text: "PROFILE 👤"),
+                ],
               ),
             ),
             body: TabBarView(
               children: [
-                // TAB 1: LIGI ZANGU, STANDINGS & FIXTURES
-                StreamBuilder<QuerySnapshot>(
-                  stream: FirebaseService.db.collection('leagues').where('players', arrayContains: widget.uid).snapshots(),
-                  builder: (ctx, snap) {
-                    if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-                    final leagues = snap.data!.docs;
-                    if (leagues.isEmpty) {
-                      return Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Text("Huna ligi bado. Unda au jiunge na Code!", style: TextStyle(color: Colors.white54)),
-                            const SizedBox(height: 12),
-                            ElevatedButton(onPressed: _showCreateLeagueDialog, child: const Text("ANZISHA LIGI (8 / 16)")),
-                          ],
-                        ),
-                      );
-                    }
-                    return ListView.builder(
-                      padding: const EdgeInsets.all(12),
-                      itemCount: leagues.length,
-                      itemBuilder: (_, i) {
-                        final l = leagues[i].data() as Map<String, dynamic>;
-                        final lId = leagues[i].id;
-                        return Card(
-                          color: const Color(0xFF131A2A),
-                          margin: const EdgeInsets.only(bottom: 14),
-                          child: ExpansionTile(
-                            title: Text("${l['name']} [${l['invite_code']}]", style: const TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold)),
-                            subtitle: Text("Wachezaji: ${(l['players'] as List).length}/${l['max_players']} • ${l['status']}", style: const TextStyle(color: Colors.white54, fontSize: 12)),
-                            trailing: IconButton(
-                              icon: const Icon(Icons.share, color: Colors.white70),
-                              onPressed: () => Share.share("Jiunge na ${l['name']} kwenye MICKSTER ESPORTS! Code: ${l['invite_code']}"),
-                            ),
-                            children: [
-                              // STANDINGS MINI-TABLE
-                              StreamBuilder<QuerySnapshot>(
-                                stream: FirebaseService.db.collection('leagues').doc(lId).collection('standings').orderBy('points', descending: true).snapshots(),
-
-                                builder: (_, stSnap) {
-                                  if (!stSnap.hasData) return const SizedBox();
-                                  return Column(
-                                    children: [
-                                      const Padding(
-                                        padding: EdgeInsets.all(6),
-                                        child: Text("MSIMAMO (STANDINGS)", style: TextStyle(color: Colors.orangeAccent, fontWeight: FontWeight.bold, fontSize: 12)),
-                                      ),
-                                      ...stSnap.data!.docs.asMap().entries.map((e) {
-                                        final row = e.value.data() as Map<String, dynamic>;
-                                        return ListTile(
-                                          dense: true,
-                                          leading: Text("#${e.key + 1}", style: const TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold)),
-                                          title: Text(row['gamerName'], style: const TextStyle(color: Colors.white)),
-                                          trailing: Text("P:${row['played']}  GD:${(row['gf'] ?? 0) - (row['ga'] ?? 0)}  PTS:${row['points']}", style: const TextStyle(color: Colors.white70, fontSize: 12)),
-                                        );
-                                      }),
-                                    ],
-                                  );
-                                },
-                              ),
-                              StreamBuilder<QuerySnapshot>(
-                                stream: FirebaseService.db.collection('matches').where('league_id', isEqualTo: lId).snapshots(),
-                                builder: (_, mSnap) {
-                                  if (!mSnap.hasData) return const SizedBox();
-                                  return Column(
-                                    children: [
-                                      const Divider(),
-                                      const Text("RATIBA YA MECHI (FIXTURES)", style: TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold, fontSize: 12)),
-                                      ...mSnap.data!.docs.map((mDoc) {
-                                        final m = mDoc.data() as Map<String, dynamic>;
-                                        final bool isHome = m['home_id'] == widget.uid;
-                                        return ListTile(
-                                          title: Text("${m['home_name']}  ${m['home_score']} - ${m['away_score']}  ${m['away_name']}", style: const TextStyle(color: Colors.white, fontSize: 13)),
-                                          subtitle: Text(m['status'], style: const TextStyle(color: Colors.white38, fontSize: 11)),
-                                          trailing: isHome && m['status'] != 'FULL_TIME'
-                                              ? ElevatedButton(
-                                                  onPressed: () => _startHomeMatch(mDoc.id, m),
-                                                  style: ElevatedButton.styleFrom(backgroundColor: Colors.cyanAccent, foregroundColor: Colors.black),
-                                                  child: const Text("START MATCH", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                                                )
-                                              : OutlinedButton(
-                                                  onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => LiveWatchScreen(matchId: mDoc.id, homeName: m['home_name'], awayName: m['away_name'], currentUserName: widget.gamerName))),
-                                                  child: const Text("WATCH", style: TextStyle(fontSize: 11)),
-                                                ),
-                                        );
-                                      }),
-                                    ],
-                                  );
-                                },
-                              ),
-                            ],
+                // TAB 1: CREATE LEAGUE / JOIN NEW WITH CODE + CURRENT LEAGUE
+                ListView(
+                  padding: const EdgeInsets.all(12),
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            onPressed: _showCreateLeagueDialog,
+                            icon: const Icon(Icons.add_circle),
+                            label: const Text("CREATE LEAGUE", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                            style: ElevatedButton.styleFrom(backgroundColor: Colors.cyanAccent, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(vertical: 14)),
                           ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            onPressed: _showJoinLeagueDialog,
+                            icon: const Icon(Icons.pin),
+                            label: const Text("JOIN NEW WITH CODE", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                            style: ElevatedButton.styleFrom(backgroundColor: Colors.greenAccent, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(vertical: 14)),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 18),
+                    const Text("CURRENT LEAGUE (LIGI ZAKO)", style: TextStyle(color: Colors.white70, fontWeight: FontWeight.bold, fontSize: 13)),
+                    const SizedBox(height: 8),
+                    StreamBuilder<QuerySnapshot>(
+                      stream: FirebaseService.db.collection('leagues').where('players', arrayContains: widget.uid).snapshots(),
+                      builder: (ctx, snap) {
+                        if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+                        final leagues = snap.data!.docs;
+                        if (leagues.isEmpty) {
+                          return const Padding(padding: EdgeInsets.all(20), child: Text("Huna Current League bado. Bonyeza Create League au Join New With Code hapo juu!", style: TextStyle(color: Colors.white38)));
+                        }
+                        return Column(
+                          children: leagues.map((doc) {
+                            final l = doc.data() as Map<String, dynamic>;
+                            final lId = doc.id;
+                            return Card(
+                              color: const Color(0xFF131A2A),
+                              margin: const EdgeInsets.only(bottom: 12),
+                              child: ExpansionTile(
+                                title: Text("${l['name']}  •  Code: ${l['invite_code']}", style: const TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold, fontSize: 14)),
+                                subtitle: Text("Wachezaji: ${(l['players'] as List).length}/${l['max_players']} • ${l['status']}", style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                                trailing: IconButton(
+                                  icon: const Icon(Icons.share, color: Colors.white70),
+                                  onPressed: () => Share.share("Jiunge na ${l['name']} kwenye MICKSTER ESPORTS! Code (Namba 6): ${l['invite_code']}"),
+                                ),
+                                children: [
+                                  StreamBuilder<QuerySnapshot>(
+                                    stream: FirebaseService.db.collection('leagues').doc(lId).collection('standings').orderBy('points', descending: true).snapshots(),
+                                    builder: (_, stSnap) {
+                                      if (!stSnap.hasData) return const SizedBox();
+                                      return Column(
+                                        children: [
+                                          const Text("MSIMAMO (STANDINGS)", style: TextStyle(color: Colors.orangeAccent, fontWeight: FontWeight.bold, fontSize: 12)),
+                                          ...stSnap.data!.docs.asMap().entries.map((e) {
+                                            final row = e.value.data() as Map<String, dynamic>;
+                                            return ListTile(
+                                              dense: true,
+                                              leading: Text("#${e.key + 1}", style: const TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold)),
+                                              title: Text(row['gamerName'], style: const TextStyle(color: Colors.white)),
+                                              trailing: Text("P:${row['played']}  GD:${(row['gf'] ?? 0) - (row['ga'] ?? 0)}  PTS:${row['points']}", style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                                            );
+                                          }),
+                                        ],
+                                      );
+                                    },
+                                  ),
+                                  StreamBuilder<QuerySnapshot>(
+                                    stream: FirebaseService.db.collection('matches').where('league_id', isEqualTo: lId).snapshots(),
+                                    builder: (_, mSnap) {
+                                      if (!mSnap.hasData) return const SizedBox();
+                                      return Column(
+                                        children: [
+                                          const Divider(),
+                                          const Text("RATIBA YA MECHI (FIXTURES)", style: TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold, fontSize: 12)),
+                                          ...mSnap.data!.docs.map((mDoc) {
+                                            final m = mDoc.data() as Map<String, dynamic>;
+                                            final bool isHome = m['home_id'] == widget.uid;
+                                            return ListTile(
+                                              title: Text("${m['home_name']}  ${m['home_score']} - ${m['away_score']}  ${m['away_name']}", style: const TextStyle(color: Colors.white, fontSize: 13)),
+                                              subtitle: Text("${m['status']} ${isHome ? '(Wewe ni HOME)' : ''}", style: const TextStyle(color: Colors.white38, fontSize: 11)),
+                                              trailing: isHome && m['status'] != 'FULL_TIME'
+                                                  ? ElevatedButton(
+                                                      onPressed: () => _startHomeMatch(mDoc.id, m),
+                                                      style: ElevatedButton.styleFrom(backgroundColor: Colors.cyanAccent, foregroundColor: Colors.black),
+                                                      child: const Text("START MATCH", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                                                    )
+                                                  : OutlinedButton(
+                                                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => LiveWatchScreen(matchId: mDoc.id, homeName: m['home_name'], awayName: m['away_name'], currentUserName: widget.gamerName))),
+                                                      child: const Text("WATCH", style: TextStyle(fontSize: 11)),
+                                                    ),
+                                            );
+                                          }),
+                                        ],
+                                      );
+                                    },
+                                  ),
+                                ],
+                              ),
+                            );
+                          }).toList(),
                         );
                       },
-                    );
-                  },
+                    ),
+                  ],
                 ),
-
+                // TAB 2: LIVE MATCHES & FIND OPPONENT
                 ListView(
                   padding: const EdgeInsets.all(12),
                   children: [
@@ -304,6 +353,7 @@ class _PlayerDashboardState extends State<PlayerDashboard> {
                         return Column(
                           children: snap.data!.docs.map((d) {
                             final m = d.data() as Map<String, dynamic>;
+
                             return Card(
                               color: const Color(0xFF131A2A),
                               child: ListTile(
@@ -339,6 +389,7 @@ class _PlayerDashboardState extends State<PlayerDashboard> {
                     ),
                   ],
                 ),
+                // TAB 3: CHAMPION CELEBRATIONS
                 StreamBuilder<QuerySnapshot>(
                   stream: FirebaseService.db.collection('announcements').orderBy('created_at', descending: true).snapshots(),
                   builder: (_, snap) {
@@ -374,6 +425,12 @@ class _PlayerDashboardState extends State<PlayerDashboard> {
                       },
                     );
                   },
+                ),
+                // TAB 4: PROFILE
+                ProfileScreen(
+                  uid: widget.uid,
+                  gamerName: widget.gamerName,
+                  onPlayerLogin: (u, n) => PlayerDashboard(uid: u, gamerName: n),
                 ),
               ],
             ),
