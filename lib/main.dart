@@ -71,11 +71,59 @@ class _PlayerDashboardState extends State<PlayerDashboard> {
   String? _activeMatchId;
   Map<String, dynamic>? _activeMatchData;
   late ConfettiController _confetti;
+  Set<String> _liveIds = {};
+  Set<String> _onlineIds = {};
+  final _subs = <StreamSubscription>[];
+
+  void _watchPresence() {
+    final rtdb = FirebaseService.rtdb;
+    _subs.add(rtdb.ref('.info/connected').onValue.listen((e) async {
+      if (e.snapshot.value != true) return;
+      final me = rtdb.ref('presence/${widget.uid}');
+      await me.onDisconnect().remove();
+      await me.set(true);
+    }));
+    _subs.add(rtdb.ref('presence').onValue.listen((e) {
+      final v = e.snapshot.value as Map?;
+      if (mounted) setState(() => _onlineIds = {...?v?.keys.map((k) => '$k')});
+    }));
+    _subs.add(rtdb.ref('live_rtc').onValue.listen((e) {
+      final v = e.snapshot.value as Map?;
+      if (mounted) {
+        setState(() => _liveIds = {
+          for (final x in (v ?? {}).entries)
+            if (x.value is Map && (x.value as Map)['host'] == true) '${x.key}'
+        });
+      }
+    }));
+  }
+
+  Future<void> _deleteLeague(String id, String name) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Futa ligi "$name"?'),
+        content: const Text('Mechi na msimamo vitafutwa kabisa.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('HAPANA')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('FUTA', style: TextStyle(color: Colors.redAccent))),
+        ],
+      ),
+    );
+    if (yes != true) return;
+    final league = FirebaseService.db.collection('leagues').doc(id);
+    final matches = await FirebaseService.db.collection('matches').where('league_id', isEqualTo: id).get();
+    for (final d in matches.docs) { await d.reference.delete(); }
+    final table = await league.collection('standings').get();
+    for (final d in table.docs) { await d.reference.delete(); }
+    await league.delete();
+  }
 
   @override
   void initState() {
     super.initState();
     _confetti = ConfettiController(duration: const Duration(seconds: 4));
+    _watchPresence();
     _syncTimer = Timer.periodic(const Duration(seconds: 3), (_) => _syncOverlayToFirebase());
   }
 
@@ -260,6 +308,7 @@ class _PlayerDashboardState extends State<PlayerDashboard> {
   void dispose() {
     _syncTimer?.cancel();
     _confetti.dispose();
+    for (final x in _subs) { x.cancel(); }
     super.dispose();
   }
 
@@ -332,10 +381,17 @@ class _PlayerDashboardState extends State<PlayerDashboard> {
                               child: ExpansionTile(
                                 title: Text("${l['name']}  •  Code: ${l['invite_code']}", style: const TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold, fontSize: 14)),
                                 subtitle: Text("Wachezaji: ${(l['players'] as List).length}/${l['max_players']} • ${l['status']}", style: const TextStyle(color: Colors.white54, fontSize: 12)),
-                                trailing: IconButton(
-                                  icon: const Icon(Icons.share, color: Colors.white70),
-                                  onPressed: () => Share.share("Jiunge na ${l['name']} kwenye MV eSports! Code (Namba 6): ${l['invite_code']}"),
-                                ),
+                                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                                  IconButton(
+                                    icon: const Icon(Icons.share, color: Colors.white70),
+                                    onPressed: () => Share.share("Jiunge na ${l['name']} kwenye MV eSports! Code (Namba 6): ${l['invite_code']}"),
+                                  ),
+                                  if (l['creator_id'] == widget.uid)
+                                    IconButton(
+                                      icon: const Icon(Icons.delete, color: Colors.redAccent),
+                                      onPressed: () => _deleteLeague(lId, '${l['name']}'),
+                                    ),
+                                ]),
                                 children: [
                                   ElevatedButton.icon(
                                     onPressed: () => _showStandings(lId, '${l['name']}'),
@@ -362,7 +418,7 @@ class _PlayerDashboardState extends State<PlayerDashboard> {
                                                       style: ElevatedButton.styleFrom(backgroundColor: Colors.cyanAccent, foregroundColor: Colors.black),
                                                       child: const Text("START MATCH", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                                                     )
-                                                  : OutlinedButton(
+                                                  : !_liveIds.contains(mDoc.id) ? null : OutlinedButton(
                                                       onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => LiveWatchScreen(matchId: mDoc.id, homeName: m['home_name'], awayName: m['away_name'], currentUserName: widget.gamerName))),
                                                       child: const Text("WATCH", style: TextStyle(fontSize: 11)),
                                                     ),
@@ -389,9 +445,9 @@ class _PlayerDashboardState extends State<PlayerDashboard> {
                     StreamBuilder<QuerySnapshot>(
                       stream: FirebaseService.db.collection('matches').where('status', isEqualTo: 'LIVE').snapshots(),
                       builder: (_, snap) {
-                        if (!snap.hasData || snap.data!.docs.isEmpty) return const Padding(padding: EdgeInsets.all(16), child: Text("Hakuna mechi Live kwa sasa.", style: TextStyle(color: Colors.white38)));
+                        if (!snap.hasData || !snap.data!.docs.any((d) => _liveIds.contains(d.id))) return const Padding(padding: EdgeInsets.all(16), child: Text("Hakuna mechi Live kwa sasa.", style: TextStyle(color: Colors.white38)));
                         return Column(
-                          children: snap.data!.docs.map((d) {
+                          children: snap.data!.docs.where((d) => _liveIds.contains(d.id)).map((d) {
                             final m = d.data() as Map<String, dynamic>;
 
                             return Card(
@@ -412,11 +468,11 @@ class _PlayerDashboardState extends State<PlayerDashboard> {
                     const Divider(height: 30),
                     const Text("FIND OPPONENT (WACHEZAJI ONLINE)", style: TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold)),
                     StreamBuilder<QuerySnapshot>(
-                      stream: FirebaseService.db.collection('users').where('is_online', isEqualTo: true).limit(30).snapshots(),
+                      stream: FirebaseService.db.collection('users').snapshots(),
                       builder: (_, snap) {
                         if (!snap.hasData) return const SizedBox();
                         return Column(
-                          children: snap.data!.docs.where((d) => d.id != widget.uid).map((d) {
+                          children: snap.data!.docs.where((d) => d.id != widget.uid && _onlineIds.contains(d.id)).map((d) {
                             final u = d.data() as Map<String, dynamic>;
                             return ListTile(
                               leading: const Icon(Icons.circle, color: Colors.greenAccent, size: 12),
