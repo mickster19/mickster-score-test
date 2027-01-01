@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:confetti/confetti.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'services/firebase_service.dart';
 import 'services/league_service.dart';
 import 'screens/auth_and_admin.dart';
@@ -107,28 +108,72 @@ class _PlayerDashboardState extends State<PlayerDashboard> {
 
   Future<void> _startHomeMatch(String matchId, Map<String, dynamic> m) async {
     try {
-      final ok = await platform.invokeMethod('launchMatchOverlay', {
-        'matchId': matchId,
-        'home': m['home_name'],
-        'away': m['away_name'],
-      });
-      if (ok == true) {
-        setState(() {
-          _activeMatchId = matchId;
-          _activeMatchData = {...m, 'id': matchId};
-        });
-        await FirebaseService.db.collection('matches').doc(matchId).update({'status': 'LIVE'});
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Overlay Imewaka! Fungua eFootball na uguse START juu ya skrini.")));
-        }
-      } else {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Ruhusu 'Display over other apps' kwanza kisha gusa START MATCH tena!")));
-        }
-      }
+      await FirebaseService.db.collection('matches').doc(matchId).update({'status': 'LIVE'});
+      if (!mounted) return;
+      Navigator.push(context, MaterialPageRoute(builder: (_) => LiveWatchScreen(
+        matchId: matchId, homeName: m['home_name'], awayName: m['away_name'],
+        currentUserName: widget.gamerName, isHost: true)));
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Error: $e")));
     }
+  }
+
+  Future<void> _openWhatsApp(String phone) async {
+    var n = phone.replaceAll(RegExp(r'[^0-9]'), '');
+    if (n.startsWith('0')) n = '255${n.substring(1)}';
+    var ok = false;
+    if (n.length >= 11) {
+      final text = Uri.encodeComponent('Habari, mimi ni ${widget.gamerName} wa MV eSports. Tucheze mechi?');
+      try {
+        ok = await launchUrl(Uri.parse('https://wa.me/$n?text=$text'), mode: LaunchMode.externalApplication);
+      } catch (_) {}
+    }
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Imeshindikana kufungua WhatsApp. Hakiki namba.')));
+    }
+  }
+
+  void _showStandings(String leagueId, String name) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF131A2A),
+        insetPadding: const EdgeInsets.all(12),
+        title: Text('MSIMAMO: $name', style: const TextStyle(color: Colors.cyanAccent, fontSize: 15)),
+        content: StreamBuilder<QuerySnapshot>(
+          stream: FirebaseService.db.collection('leagues').doc(leagueId).collection('standings').snapshots(),
+          builder: (_, snap) {
+            if (!snap.hasData) return const LinearProgressIndicator();
+            final rows = snap.data!.docs.map((d) => d.data() as Map<String, dynamic>).toList();
+            int v(Map<String, dynamic> r, String k) => ((r[k] ?? 0) as num).toInt();
+            int gd(Map<String, dynamic> r) => v(r, 'gf') - v(r, 'ga');
+            rows.sort((a, b) {
+              if (v(a, 'points') != v(b, 'points')) return v(b, 'points') - v(a, 'points');
+              if (gd(a) != gd(b)) return gd(b) - gd(a);
+              return v(b, 'gf') - v(a, 'gf');
+            });
+            return SingleChildScrollView(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: DataTable(
+                  columnSpacing: 14,
+                  horizontalMargin: 0,
+                  columns: ['#', 'MCHEZAJI', 'P', 'W', 'D', 'L', 'GD', 'PTS'].map((h) => DataColumn(label: Text(h))).toList(),
+                  rows: [
+                    for (var i = 0; i < rows.length; i++)
+                      DataRow(cells: [
+                        '${i + 1}', '${rows[i]['gamerName']}', '${v(rows[i], 'played')}', '${v(rows[i], 'won')}',
+                        '${v(rows[i], 'drawn')}', '${v(rows[i], 'lost')}', '${gd(rows[i])}', '${v(rows[i], 'points')}',
+                      ].map((c) => DataCell(Text(c))).toList()),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('FUNGA'))],
+      ),
+    );
   }
 
   void _showCreateLeagueDialog() {
@@ -292,25 +337,10 @@ class _PlayerDashboardState extends State<PlayerDashboard> {
                                   onPressed: () => Share.share("Jiunge na ${l['name']} kwenye MV eSports! Code (Namba 6): ${l['invite_code']}"),
                                 ),
                                 children: [
-                                  StreamBuilder<QuerySnapshot>(
-                                    stream: FirebaseService.db.collection('leagues').doc(lId).collection('standings').orderBy('points', descending: true).snapshots(),
-                                    builder: (_, stSnap) {
-                                      if (!stSnap.hasData) return const SizedBox();
-                                      return Column(
-                                        children: [
-                                          const Text("MSIMAMO (STANDINGS)", style: TextStyle(color: Colors.orangeAccent, fontWeight: FontWeight.bold, fontSize: 12)),
-                                          ...stSnap.data!.docs.asMap().entries.map((e) {
-                                            final row = e.value.data() as Map<String, dynamic>;
-                                            return ListTile(
-                                              dense: true,
-                                              leading: Text("#${e.key + 1}", style: const TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold)),
-                                              title: Text(row['gamerName'], style: const TextStyle(color: Colors.white)),
-                                              trailing: Text("P:${row['played']}  GD:${(row['gf'] ?? 0) - (row['ga'] ?? 0)}  PTS:${row['points']}", style: const TextStyle(color: Colors.white70, fontSize: 12)),
-                                            );
-                                          }),
-                                        ],
-                                      );
-                                    },
+                                  ElevatedButton.icon(
+                                    onPressed: () => _showStandings(lId, '${l['name']}'),
+                                    icon: const Icon(Icons.table_chart),
+                                    label: const Text("ONA MSIMAMO"),
                                   ),
                                   StreamBuilder<QuerySnapshot>(
                                     stream: FirebaseService.db.collection('matches').where('league_id', isEqualTo: lId).snapshots(),
@@ -392,6 +422,12 @@ class _PlayerDashboardState extends State<PlayerDashboard> {
                               leading: const Icon(Icons.circle, color: Colors.greenAccent, size: 12),
                               title: Text(u['gamer_name'] ?? 'Player', style: const TextStyle(color: Colors.white)),
                               subtitle: Text("Simu: ${u['phone']} • Trust: ${u['trust_score']}%", style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                              trailing: ElevatedButton.icon(
+                                onPressed: () => _openWhatsApp('${u['phone'] ?? ''}'),
+                                icon: const Icon(Icons.chat, size: 16),
+                                label: const Text("WhatsApp", style: TextStyle(fontSize: 11)),
+                                style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF25D366), foregroundColor: Colors.black),
+                              ),
                             );
                           }).toList(),
                         );
