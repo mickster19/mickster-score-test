@@ -51,6 +51,10 @@ jobs:
       - run: flutter pub get
       - run: find ~/.pub-cache -name "build.gradle" -path "*flutter_webrtc*" -exec sed -i "s/compileSdkVersion .*/compileSdkVersion 36/g" {} +
       - run: flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mv-esports-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
       - run: gh release create "v${{ github.run_number }}" build/app/outputs/flutter-apk/app-release.apk --title "MV eSports ${{ github.run_number }}" --notes "APK mpya"
         env:
           GH_TOKEN: ${{ github.token }}
