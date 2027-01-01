@@ -6,8 +6,8 @@ import 'package:firebase_database/firebase_database.dart';
 class FirebaseService {
   static const FirebaseOptions options = FirebaseOptions(
     apiKey: "AIzaSyBXLW5Vq7dbpxh750DGCIia-camkIiJ1S8",
-    authDomain: "https://firebaseapp.com",
-    databaseURL: "https://firebaseio.com",
+    authDomain: "moby-42aca.firebaseapp.com",
+    databaseURL: "https://moby-42aca-default-rtdb.firebaseio.com",
     projectId: "moby-42aca",
     storageBucket: "moby-42aca.firebasestorage.app",
     messagingSenderId: "170893692184",
