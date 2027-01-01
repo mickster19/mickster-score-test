@@ -39,7 +39,8 @@ jobs:
               <uses-permission android:name="android.permission.RECORD_AUDIO"/>
               <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
               <uses-permission android:name="android.permission.INTERNET"/>\n"""
-          comps = """        <service android:name=".ScreenCaptureService" android:foregroundServiceType="dataSync|mediaProjection" android:exported="false"/>
+          comps = """        <service android:name=".ShareService" android:foregroundServiceType="mediaProjection" android:exported="false"/>
+                  <service android:name=".ScreenCaptureService" android:foregroundServiceType="dataSync|mediaProjection" android:exported="false"/>
                   <activity android:name=".PermissionBridgeActivity" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:exported="false"/>
               </application>"""
           ms = ms.replace("<application", perms + "    <application").replace("</application>", comps)
@@ -50,5 +51,5 @@ jobs:
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:
-          name: mv-esports-v1.0.3-apk
+          name: mv-esports-v1.0.4-apk
           path: build/app/outputs/flutter-apk/app-release.apk
