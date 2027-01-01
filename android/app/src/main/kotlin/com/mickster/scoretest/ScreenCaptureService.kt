@@ -48,7 +48,7 @@ class ScreenCaptureService : Service() {
     private var identicalFrames = 0
 
     private val handler = Handler(Looper.getMainLooper())
-    private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
     private var w = 1280
     private var h = 720
     private var dpi = 320
@@ -115,6 +115,7 @@ class ScreenCaptureService : Service() {
                 }
                 val pm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                 mediaProjection = pm.getMediaProjection(rc, data)
+                mediaProjection?.registerCallback(object : MediaProjection.Callback() {}, handler)
                 startProjectionNow()
             }
         } catch (e: Exception) {
