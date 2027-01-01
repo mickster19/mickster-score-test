@@ -27,7 +27,7 @@ jobs:
           echo 'dependencies { implementation("com.google.mlkit:text-recognition:16.0.1") }' >> android/app/build.gradle.kts
           python3 -c '
           p = "android/app/build.gradle.kts"
-          s = open(p).read().replace("flutter.compileSdkVersion","35").replace("flutter.targetSdkVersion","35").replace("flutter.minSdkVersion","23")
+          s = open(p).read().replace("flutter.compileSdkVersion","36").replace("flutter.targetSdkVersion","35").replace("flutter.minSdkVersion","23")
           s = s.replace("release {", "release {\n            proguardFiles(getDefaultProguardFile(\"proguard-android-optimize.txt\"), \"proguard-rules.pro\")")
           open(p, "w").write(s)
           m = "android/app/src/main/AndroidManifest.xml"
@@ -47,9 +47,9 @@ jobs:
           open(m, "w").write(ms)
           '
       - run: flutter pub get
-      - run: find ~/.pub-cache -name "build.gradle" -path "*flutter_webrtc*" -exec sed -i "s/compileSdkVersion .*/compileSdkVersion 35/g" {} +
+      - run: find ~/.pub-cache -name "build.gradle" -path "*flutter_webrtc*" -exec sed -i "s/compileSdkVersion .*/compileSdkVersion 36/g" {} +
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:
-          name: mv-esports-v1.0.4-apk
+          name: mv-esports-v1.0.5-apk
           path: build/app/outputs/flutter-apk/app-release.apk
