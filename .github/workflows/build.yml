@@ -22,6 +22,8 @@ jobs:
           cd ..
           rm -rf temp_flutter
           echo "-dontwarn com.google.mlkit.**" > android/app/proguard-rules.pro
+          echo "-keep class org.webrtc.** { *; }" >> android/app/proguard-rules.pro
+          echo "-keep class com.cloudwebrtc.webrtc.** { *; }" >> android/app/proguard-rules.pro
           echo 'dependencies { implementation("com.google.mlkit:text-recognition:16.0.1") }' >> android/app/build.gradle.kts
           python3 -c '
           p = "android/app/build.gradle.kts"
@@ -48,5 +50,5 @@ jobs:
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:
-          name: mv-esports-v1.0.2-apk
+          name: mv-esports-v1.0.3-apk
           path: build/app/outputs/flutter-apk/app-release.apk
