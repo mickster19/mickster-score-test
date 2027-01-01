@@ -92,6 +92,13 @@ class LeagueService {
             'away_id': aId, 'away_name': names[aId],
             'home_score': 0, 'away_score': 0, 'status': 'SCHEDULED', 'created_at': FieldValue.serverTimestamp(),
           });
+          // Mechi ya marudiano
+          await _db.collection('matches').add({
+            'league_id': leagueId, 'league_type': 'LEAGUE', 'stage': 'Marudiano',
+            'home_id': aId, 'home_name': names[aId],
+            'away_id': hId, 'away_name': names[hId],
+            'home_score': 0, 'away_score': 0, 'status': 'SCHEDULED', 'created_at': FieldValue.serverTimestamp(),
+          });
         }
       }
     }
