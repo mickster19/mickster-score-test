@@ -54,6 +54,15 @@ class MainActivity: FlutterActivity() {
                         result.success(true)
                     }
                 }
+                "startShare" -> {
+                    val i = Intent(this, ShareService::class.java)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i) else startService(i)
+                    android.os.Handler(mainLooper).postDelayed({ result.success(ShareService.ready) }, 1000)
+                }
+                "stopShare" -> {
+                    stopService(Intent(this, ShareService::class.java))
+                    result.success(true)
+                }
                 "syncOverlayEvents" -> {
                     val events = ArrayList(ScreenCaptureService.eventHistory)
                     ScreenCaptureService.eventHistory.clear()
