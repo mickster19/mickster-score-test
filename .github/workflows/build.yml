@@ -5,6 +5,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -49,7 +51,6 @@ jobs:
       - run: flutter pub get
       - run: find ~/.pub-cache -name "build.gradle" -path "*flutter_webrtc*" -exec sed -i "s/compileSdkVersion .*/compileSdkVersion 36/g" {} +
       - run: flutter build apk --release
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mv-esports-v1.0.5-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+      - run: gh release create "v${{ github.run_number }}" build/app/outputs/flutter-apk/app-release.apk --title "MV eSports ${{ github.run_number }}" --notes "APK mpya"
+        env:
+          GH_TOKEN: ${{ github.token }}
