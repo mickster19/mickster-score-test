@@ -63,6 +63,7 @@ class _LiveWatchScreenState extends State<LiveWatchScreen> {
     _screen = await navigator.mediaDevices.getDisplayMedia({'video': true, 'audio': false});
     await _room.remove();
     await _room.onDisconnect().remove();
+    await _room.child('host').set(true);
     _subs.add(_room.child('viewers').onChildAdded.listen((e) => _offerTo(e.snapshot.key!)));
     _say('UKO LIVE. Fungua eFootball sasa, usifunge ukurasa huu.');
   }
@@ -202,12 +203,50 @@ class _LiveWatchScreenState extends State<LiveWatchScreen> {
               final data = (snap.data?.snapshot.value as Map?) ?? {};
               final h = data['homeScore'] ?? 0;
               final a = data['awayScore'] ?? 0;
-              return Padding(
-                padding: const EdgeInsets.all(12),
-                child: Text("${widget.homeName}  $h - $a  ${widget.awayName}", style: const TextStyle(color: Colors.cyanAccent, fontSize: 18, fontWeight: FontWeight.bold)),
+              final st = data['status'] ?? 'LIVE';
+              return Container(
+                width: double.infinity,
+                margin: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: Colors.black,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: Colors.cyanAccent.withOpacity(0.5)),
+                ),
+                child: Column(
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(color: Colors.redAccent, borderRadius: BorderRadius.circular(6)),
+                          child: Text("● $st", style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+                        ),
+                        Text(_voiceEnabled ? "🎙️ Voice ON" : "🔇 Voice OFF", style: TextStyle(color: _voiceEnabled ? Colors.greenAccent : Colors.white38, fontSize: 12)),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: [
+                        Expanded(child: Text(widget.homeName, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16))),
+                        Text("$h  -  $a", style: const TextStyle(color: Colors.cyanAccent, fontSize: 38, fontWeight: FontWeight.bold)),
+                        Expanded(child: Text(widget.awayName, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16))),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    const Text("Screen Share & Anti-Cheat Telemetry Active", style: TextStyle(color: Colors.white38, fontSize: 11)),
+                  ],
+                ),
               );
             },
           ),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+            child: Align(alignment: Alignment.centerLeft, child: Text("LIVE COMMENTS & REACTIONS", style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.bold))),
+          ),
+          // LIVE COMMENTS FEED
           Expanded(
             child: StreamBuilder<DatabaseEvent>(
               stream: FirebaseService.rtdb.ref('match_comments/${widget.matchId}').limitToLast(40).onValue,
@@ -220,12 +259,21 @@ class _LiveWatchScreenState extends State<LiveWatchScreen> {
                   itemCount: items.length,
                   itemBuilder: (_, i) {
                     final c = items[i] as Map;
-                    return Text("${c['sender']}: ${c['text']}", style: const TextStyle(color: Colors.white, fontSize: 13));
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: RichText(
+                        text: TextSpan(children: [
+                          TextSpan(text: "${c['sender']}: ", style: const TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold, fontSize: 13)),
+                          TextSpan(text: "${c['text']}", style: const TextStyle(color: Colors.white, fontSize: 13)),
+                        ]),
+                      ),
+                    );
                   },
                 );
               },
             ),
           ),
+          // COMMENT INPUT
           Container(
             color: Colors.black,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
