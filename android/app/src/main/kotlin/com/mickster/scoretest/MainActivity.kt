@@ -1,14 +1,41 @@
 package com.mickster.scoretest
 
+import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
+import android.util.Log
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity: FlutterActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        val prefs = getSharedPreferences("crash", Context.MODE_PRIVATE)
+        val old = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            prefs.edit().putString("log", Log.getStackTraceString(e).take(8000)).commit()
+            old?.uncaughtException(t, e)
+        }
+        super.onCreate(savedInstanceState)
+        prefs.getString("log", null)?.let { log ->
+            AlertDialog.Builder(this)
+                .setTitle("Crash iliyopita")
+                .setMessage(log)
+                .setPositiveButton("COPY") { _, _ ->
+                    val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cb.setPrimaryClip(ClipData.newPlainText("crash", log))
+                    prefs.edit().remove("log").apply()
+                }
+                .show()
+        }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.mickster.scoretest/screen").setMethodCallHandler { call, result ->
