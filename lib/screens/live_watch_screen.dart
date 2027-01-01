@@ -65,7 +65,10 @@ class _LiveWatchScreenState extends State<LiveWatchScreen> {
     await _room.onDisconnect().remove();
     await _room.child('host').set(true);
     _subs.add(_room.child('viewers').onChildAdded.listen((e) => _offerTo(e.snapshot.key!)));
-    _say('UKO LIVE. Fungua eFootball sasa, usifunge ukurasa huu.');
+    _say('UKO LIVE. Usifunge ukurasa huu.');
+    if (await _native.invokeMethod('openGame') != true) {
+      _say('UKO LIVE. Fungua eFootball mwenyewe.');
+    }
   }
 
   void _sendIce(RTCPeerConnection pc, DatabaseReference ref) {
