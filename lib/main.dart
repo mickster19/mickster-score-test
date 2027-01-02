@@ -71,6 +71,42 @@ class _PlayerDashboardState extends State<PlayerDashboard> {
   String? _activeMatchId;
   Map<String, dynamic>? _activeMatchData;
   late ConfettiController _confetti;
+  bool _banned = false;
+
+  void _watchBan() {
+    _subs.add(FirebaseService.db.collection('users').doc(widget.uid).snapshots().listen((d) {
+      if (mounted) setState(() => _banned = d.data()?['banned'] == true);
+    }));
+  }
+
+  Future<void> _report(String targetId, String name) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Ripoti $name?'),
+        content: const Text('Ripoti tu kama amedanganya. Akiripotiwa na watu 3 anafungiwa.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('HAPANA')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('RIPOTI', style: TextStyle(color: Colors.redAccent))),
+        ],
+      ),
+    );
+    if (yes != true) return;
+    var msg = 'Ripoti imetumwa.';
+    try {
+      final by = FirebaseService.db.collection('reports').doc(targetId).collection('by');
+      // Kila mtu ana ripoti moja tu kwa mchezaji mmoja
+      await by.doc(widget.uid).set({'name': widget.gamerName, 'time': FieldValue.serverTimestamp()});
+      if ((await by.get()).docs.length >= 3) {
+        await FirebaseService.db.collection('users').doc(targetId).set({'banned': true}, SetOptions(merge: true));
+        msg = '$name amefungiwa.';
+      }
+    } catch (e) {
+      msg = 'Imeshindikana: $e';
+    }
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
   Set<String> _liveIds = {};
   Set<String> _onlineIds = {};
   final _subs = <StreamSubscription>[];
@@ -124,6 +160,7 @@ class _PlayerDashboardState extends State<PlayerDashboard> {
     super.initState();
     _confetti = ConfettiController(duration: const Duration(seconds: 4));
     _watchPresence();
+    _watchBan();
     _syncTimer = Timer.periodic(const Duration(seconds: 3), (_) => _syncOverlayToFirebase());
   }
 
@@ -314,6 +351,16 @@ class _PlayerDashboardState extends State<PlayerDashboard> {
 
   @override
   Widget build(BuildContext context) {
+    if (_banned) {
+      return const Scaffold(
+        body: Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text('Account yako imefungiwa baada ya kuripotiwa na wachezaji 3.', textAlign: TextAlign.center),
+          ),
+        ),
+      );
+    }
     return DefaultTabController(
       length: 4,
       child: Stack(
@@ -478,12 +525,17 @@ class _PlayerDashboardState extends State<PlayerDashboard> {
                               leading: const Icon(Icons.circle, color: Colors.greenAccent, size: 12),
                               title: Text(u['gamer_name'] ?? 'Player', style: const TextStyle(color: Colors.white)),
                               subtitle: Text("Simu: ${u['phone']} • Trust: ${u['trust_score']}%", style: const TextStyle(color: Colors.white54, fontSize: 12)),
-                              trailing: ElevatedButton.icon(
+                              trailing: Row(mainAxisSize: MainAxisSize.min, children: [ElevatedButton.icon(
                                 onPressed: () => _openWhatsApp('${u['phone'] ?? ''}'),
                                 icon: const Icon(Icons.chat, size: 16),
                                 label: const Text("WhatsApp", style: TextStyle(fontSize: 11)),
                                 style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF25D366), foregroundColor: Colors.black),
                               ),
+                                IconButton(
+                                  icon: const Icon(Icons.flag, color: Colors.redAccent),
+                                  onPressed: () => _report(d.id, '${u['gamer_name'] ?? 'mchezaji'}'),
+                                ),
+                              ]),
                             );
                           }).toList(),
                         );
