@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import '../services/firebase_service.dart';
+import '../services/league_service.dart';
 
 class LiveWatchScreen extends StatefulWidget {
   final String matchId;
@@ -25,7 +26,7 @@ class LiveWatchScreen extends StatefulWidget {
   State<LiveWatchScreen> createState() => _LiveWatchScreenState();
 }
 
-class _LiveWatchScreenState extends State<LiveWatchScreen> {
+class _LiveWatchScreenState extends State<LiveWatchScreen> with WidgetsBindingObserver {
   final _commentCtrl = TextEditingController();
   bool _voiceEnabled = false;
   MediaStream? _localAudio;
@@ -47,10 +48,103 @@ class _LiveWatchScreenState extends State<LiveWatchScreen> {
   String _status = 'Inaunganisha...';
   late final DatabaseReference _room = FirebaseService.rtdb.ref('live_rtc/${widget.matchId}');
   DatabaseReference? _me;
+  Timer? _ocr;
+  bool _busy = false, _saving = false;
+  int _h = 0, _a = 0;
+  String _last = '';
+
+  bool _inApp = true;
+
+  // Watazamaji hawaioni app yetu: video inazimwa ukiwa ndani ya MV eSports
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _inApp = state == AppLifecycleState.resumed || state == AppLifecycleState.inactive;
+    _screen?.getVideoTracks().forEach((t) => t.enabled = !_inApp);
+  }
+
+  Future<void> _readScore() async {
+    if (_busy || _saving || _screen == null) return;
+    _busy = true;
+    try {
+      if (await _native.invokeMethod('overlay', '$_h - $_a') == true) {
+        await _submit(_h, _a);
+        return;
+      }
+      if (_inApp) return;
+      final frame = await _screen!.getVideoTracks().first.captureFrame();
+      final seen = await _native.invokeMethod<String>('readScore', frame.asUint8List()) ?? '';
+      final p = seen.split(',');
+      if (p.length == 3 && seen == _last) {
+        final h = int.parse(p[0]), a = int.parse(p[1]);
+        if (p[2] == 'FT') {
+          await _submit(h, a);
+        } else if (h >= _h && a >= _a) {
+          _h = h;
+          _a = a;
+          await FirebaseService.rtdb.ref('live_scores/${widget.matchId}').set({'homeScore': h, 'awayScore': a, 'status': 'LIVE'});
+          _say('UKO LIVE. Score iliyosomwa: $h - $a');
+        }
+      }
+      _last = seen;
+    } catch (e) {
+      _say('Score haisomeki: $e');
+    } finally {
+      _busy = false;
+    }
+  }
+
+  Future<void> _finishMatch() async {
+    var h = _h, a = _a;
+    Widget row(String name, int v, void Function(int) change) => Row(children: [
+          Expanded(child: Text(name)),
+          IconButton(icon: const Icon(Icons.remove), onPressed: v > 0 ? () => change(v - 1) : null),
+          Text('$v', style: const TextStyle(fontSize: 22)),
+          IconButton(icon: const Icon(Icons.add), onPressed: () => change(v + 1)),
+        ]);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, set) => AlertDialog(
+          title: const Text('Thibitisha matokeo'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            row(widget.homeName, h, (v) => set(() => h = v)),
+            row(widget.awayName, a, (v) => set(() => a = v)),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('RUDI')),
+            TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('TUMA')),
+          ],
+        ),
+      ),
+    );
+    if (ok == true) await _submit(h, a);
+  }
+
+  Future<void> _submit(int h, int a) async {
+    if (_saving) return;
+    _saving = true;
+    try {
+      final snap = await FirebaseService.db.collection('matches').doc(widget.matchId).get();
+      final d = snap.data()!;
+      if (d['status'] != 'FULL_TIME') {
+        await LeagueService.finalizeMatchResult(widget.matchId, d['league_id'], d['home_id'], d['away_id'], h, a);
+        await FirebaseService.rtdb.ref('live_scores/${widget.matchId}').set({'homeScore': h, 'awayScore': a, 'status': 'FULL_TIME'});
+        await FirebaseService.db.collection('anti_cheat_logs').add({
+          'matchId': widget.matchId, 'type': 'FULL_TIME', 'detail': 'Iliyosomwa $_h-$_a, iliyotumwa $h-$a',
+          'time': DateTime.now().millisecondsSinceEpoch,
+        });
+      }
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      _saving = false;
+      _say('Imeshindikana kutuma matokeo: $e');
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _start();
   }
 
@@ -66,14 +160,19 @@ class _LiveWatchScreenState extends State<LiveWatchScreen> {
   }
 
   Future<void> _startHost() async {
+    if (await _native.invokeMethod('ensureOverlay') != true) {
+      return _say('Ruhusu "Display over other apps", rudi, kisha bonyeza START MATCH tena.');
+    }
     if (!await Helper.requestCapturePermission()) return _say('Hujaruhusu screen share.');
     if (await _native.invokeMethod('startShare') != true) return _say('Service ya share haikuanza.');
     _screen = await navigator.mediaDevices.getDisplayMedia({'video': true, 'audio': false});
+    _screen!.getVideoTracks().forEach((t) => t.enabled = false);
     await _room.remove();
     await _room.onDisconnect().remove();
     await _room.child('host').set(true);
     _subs.add(_room.child('viewers').onChildAdded.listen((e) => _offerTo(e.snapshot.key!)));
     _say('UKO LIVE. Usifunge ukurasa huu.');
+    _ocr = Timer.periodic(const Duration(seconds: 3), (_) => _readScore());
     if (await _native.invokeMethod('openGame') != true) {
       _say('UKO LIVE. Fungua eFootball mwenyewe.');
     }
@@ -168,6 +267,8 @@ class _LiveWatchScreenState extends State<LiveWatchScreen> {
   void dispose() {
     _localAudio?.getTracks().forEach((t) => t.stop());
     _commentCtrl.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    _ocr?.cancel();
     for (final s in _subs) { s.cancel(); }
     for (final p in _peers.values) { p.close(); }
     _renderer.srcObject = null;
@@ -208,6 +309,12 @@ class _LiveWatchScreenState extends State<LiveWatchScreen> {
                   : Text(_status, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
             ),
           ),
+          if (widget.isHost)
+            ElevatedButton.icon(
+              onPressed: _finishMatch,
+              icon: const Icon(Icons.flag),
+              label: const Text('MALIZA MECHI'),
+            ),
           StreamBuilder<DatabaseEvent>(
             stream: FirebaseService.rtdb.ref('live_scores/${widget.matchId}').onValue,
             builder: (ctx, snap) {
