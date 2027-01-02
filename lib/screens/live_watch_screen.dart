@@ -74,9 +74,14 @@ class _LiveWatchScreenState extends State<LiveWatchScreen> with WidgetsBindingOb
       final frame = await _screen!.getVideoTracks().first.captureFrame();
       final seen = await _native.invokeMethod<String>('readScore', frame.asUint8List()) ?? '';
       final p = seen.split(',');
-      if (p.length == 3 && seen == _last) {
+      // Goli moja jipya linakubaliwa mara moja; mengine lazima yaonekane mara mbili
+      final oneGoal = p.length == 3 && p[2] == 'LIVE' && (int.parse(p[0]) - _h) + (int.parse(p[1]) - _a) == 1 &&
+          int.parse(p[0]) >= _h && int.parse(p[1]) >= _a;
+      if (p.length == 3 && (seen == _last || oneGoal)) {
         final h = int.parse(p[0]), a = int.parse(p[1]);
         if (p[2] == 'FT') {
+          _h = h;
+          _a = a;
           await _submit(h, a);
         } else if (h >= _h && a >= _a) {
           _h = h;
@@ -172,7 +177,7 @@ class _LiveWatchScreenState extends State<LiveWatchScreen> with WidgetsBindingOb
     await _room.child('host').set(true);
     _subs.add(_room.child('viewers').onChildAdded.listen((e) => _offerTo(e.snapshot.key!)));
     _say('UKO LIVE. Usifunge ukurasa huu.');
-    _ocr = Timer.periodic(const Duration(seconds: 3), (_) => _readScore());
+    _ocr = Timer.periodic(const Duration(milliseconds: 1500), (_) => _readScore());
     if (await _native.invokeMethod('openGame') != true) {
       _say('UKO LIVE. Fungua eFootball mwenyewe.');
     }
