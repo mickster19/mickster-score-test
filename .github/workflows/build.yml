@@ -23,14 +23,11 @@ jobs:
           cp -rn android ios web linux macos windows test analysis_options.yaml .gitignore .metadata ../ 2>/dev/null || true
           cd ..
           rm -rf temp_flutter
-          echo "-dontwarn com.google.mlkit.**" > android/app/proguard-rules.pro
-          echo "-keep class org.webrtc.** { *; }" >> android/app/proguard-rules.pro
-          echo "-keep class com.cloudwebrtc.webrtc.** { *; }" >> android/app/proguard-rules.pro
           echo 'dependencies { implementation("com.google.mlkit:text-recognition:16.0.1") }' >> android/app/build.gradle.kts
           python3 -c '
           p = "android/app/build.gradle.kts"
           s = open(p).read().replace("flutter.compileSdkVersion","36").replace("flutter.targetSdkVersion","35").replace("flutter.minSdkVersion","23")
-          s = s.replace("release {", "release {\n            proguardFiles(getDefaultProguardFile(\"proguard-android-optimize.txt\"), \"proguard-rules.pro\")")
+          s = s.replace("release {", "release {\n            isMinifyEnabled = false\n            isShrinkResources = false")
           open(p, "w").write(s)
           m = "android/app/src/main/AndroidManifest.xml"
           ms = open(m).read().replace("android:label=\"scoretest\"", "android:label=\"MV eSports\"")
