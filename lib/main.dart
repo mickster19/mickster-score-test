@@ -107,6 +107,22 @@ class _PlayerDashboardState extends State<PlayerDashboard> {
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
+  Future<void> _editResult(String matchId, String leagueId, Map<String, dynamic> m) async {
+    final c = TextEditingController(text: '${m['home_score']}-${m['away_score']}');
+    final text = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('${m['home_name']} vs ${m['away_name']}'),
+        content: TextField(controller: c, decoration: const InputDecoration(labelText: 'Matokeo, mfano 2-1')),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx, c.text), child: const Text('HIFADHI'))],
+      ),
+    );
+    final r = RegExp(r'^\s*(\d{1,2})\s*-\s*(\d{1,2})\s*$').firstMatch(text ?? '');
+    if (r != null) {
+      await LeagueService.correctResult(matchId, leagueId, int.parse(r.group(1)!), int.parse(r.group(2)!));
+    }
+  }
+
   Set<String> _liveIds = {};
   Set<String> _onlineIds = {};
   final _subs = <StreamSubscription>[];
@@ -457,6 +473,12 @@ class _PlayerDashboardState extends State<PlayerDashboard> {
                                             final m = mDoc.data() as Map<String, dynamic>;
                                             final bool isHome = m['home_id'] == widget.uid;
                                             return ListTile(
+                                              leading: l['creator_id'] == widget.uid && m['status'] == 'FULL_TIME'
+                                                  ? IconButton(
+                                                      icon: const Icon(Icons.edit, color: Colors.amber, size: 18),
+                                                      onPressed: () => _editResult(mDoc.id, lId, m),
+                                                    )
+                                                  : null,
                                               title: Text("${m['home_name']}  ${m['home_score']} - ${m['away_score']}  ${m['away_name']}", style: const TextStyle(color: Colors.white, fontSize: 13)),
                                               subtitle: Text("${m['status']} ${isHome ? '(Wewe ni HOME)' : ''}", style: const TextStyle(color: Colors.white38, fontSize: 11)),
                                               trailing: isHome && m['status'] != 'FULL_TIME'
