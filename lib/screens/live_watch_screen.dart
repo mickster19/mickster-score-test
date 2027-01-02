@@ -31,7 +31,15 @@ class _LiveWatchScreenState extends State<LiveWatchScreen> {
   MediaStream? _localAudio;
 
   static const _native = MethodChannel('com.mickster.scoretest/screen');
-  static const _ice = {'iceServers': [{'urls': 'stun:stun.l.google.com:19302'}]};
+  static const _turnUser = '191b54f205ae28aeb3f9e0c7';
+  static const _turnPass = 'vnYS0zQ/phNzEPVf';
+  static const _ice = {'iceServers': [
+    {'urls': 'stun:stun.relay.metered.ca:80'},
+    {'urls': 'turn:global.relay.metered.ca:80', 'username': _turnUser, 'credential': _turnPass},
+    {'urls': 'turn:global.relay.metered.ca:80?transport=tcp', 'username': _turnUser, 'credential': _turnPass},
+    {'urls': 'turn:global.relay.metered.ca:443', 'username': _turnUser, 'credential': _turnPass},
+    {'urls': 'turns:global.relay.metered.ca:443?transport=tcp', 'username': _turnUser, 'credential': _turnPass},
+  ]};
   final _renderer = RTCVideoRenderer();
   final _peers = <String, RTCPeerConnection>{};
   final _subs = <StreamSubscription>[];
@@ -111,7 +119,7 @@ class _LiveWatchScreenState extends State<LiveWatchScreen> {
       setState(() { _renderer.srcObject = e.streams.first; _status = ''; });
     };
     pc.onConnectionState = (s) {
-      if (s == RTCPeerConnectionState.RTCPeerConnectionStateFailed) _say('Mtandao umezuia video (TURN inahitajika).');
+      if (s == RTCPeerConnectionState.RTCPeerConnectionStateFailed) _say('Video imeshindikana. Jaribu WATCH tena.');
     };
     _sendIce(pc, _me!.child('viewerIce'));
     await _me!.onDisconnect().remove();
