@@ -23,33 +23,47 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity: FlutterActivity() {
     private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
 
-    // Inarudisha "home,away,FT" au "home,away,LIVE"; tupu kama haijasomeka
-    private fun parseScore(text: Text, w: Int, h: Int): String {
-        val words = text.textBlocks.flatMap { it.lines }.flatMap { it.elements }
-            .mapNotNull { e -> e.boundingBox?.let { e.text.uppercase() to it } }
-        fun number(t: String) = if (t.matches(Regex("[0-9O]{1,2}"))) t.replace("O", "0").toInt() else null
+    // Kata sehemu ya picha (asilimia) na uikuze ili namba moja moja zisomeke
+    private fun ocr(b: Bitmap, x: Float, y: Float, w: Float, h: Float, done: (Text?) -> Unit) {
+        val c = Bitmap.createBitmap(b, (b.width * x).toInt(), (b.height * y).toInt(), (b.width * w).toInt(), (b.height * h).toInt())
+        val big = Bitmap.createScaledBitmap(c, c.width * 2, c.height * 2, true)
+        recognizer.process(InputImage.fromBitmap(big, 0))
+            .addOnSuccessListener { done(it) }
+            .addOnFailureListener { done(null) }
+    }
 
-        val line = text.textBlocks.flatMap { it.lines }.firstOrNull {
-            val t = it.text.uppercase()
-            t.contains("FULL TIME") || t.contains("HALF TIME")
-        }
-        val label = line?.boundingBox
-        if (label != null) {
-            val row = words.filter {
-                val y = it.second.exactCenterY()
-                y < label.top && y > label.top - h * 0.10f && it.second.exactCenterX() > w * 0.38f && it.second.exactCenterX() < w * 0.62f
-            }.sortedBy { it.second.left }.mapNotNull { number(it.first) }
-            val state = if (line.text.uppercase().contains("FULL TIME")) "FT" else "LIVE"
-            return if (row.size == 2) "${row[0]},${row[1]},$state" else ""
-        }
+    private fun words(t: Text) = t.textBlocks.flatMap { it.lines }.flatMap { it.elements }
+        .mapNotNull { e -> e.boundingBox?.let { e.text.uppercase() to it } }.sortedBy { it.second.left }
 
-        val top = words.filter { it.second.exactCenterY() < h * 0.12f && it.second.exactCenterX() < w * 0.40f }
-            .sortedBy { it.second.left }
-        val teams = top.filter { it.first.matches(Regex("[A-Z]{3}")) }
-        if (teams.size < 2) return ""
-        val goals = top.filter { it.second.left > teams[0].second.left && it.second.left < teams[1].second.left }
-            .mapNotNull { number(it.first) }
-        return if (goals.size == 2) "${goals[0]},${goals[1]},LIVE" else ""
+    private fun digits(list: List<String>): List<Int> = list
+        .map { it.replace(Regex("[OQD]"), "0").replace(Regex("[IL|]"), "1").replace("Z", "2") }
+        .filter { it.matches(Regex("[0-9]{1,2}")) }
+        .let { d -> if (d.size == 1 && d[0].length == 2) listOf(d[0].substring(0, 1), d[0].substring(1)) else d }
+        .map { it.toInt() }
+
+    // Inarudisha "home,away,FT|LIVE", au "?maandishi" kama haijasomeka
+    private fun readStrips(bmp: Bitmap, result: MethodChannel.Result) {
+        ocr(bmp, 0.15f, 0.15f, 0.70f, 0.17f) { mid ->
+            val text = mid?.text?.uppercase() ?: ""
+            val full = text.contains("FULL TIME")
+            if (mid != null && (full || text.contains("HALF TIME"))) {
+                val label = mid.textBlocks.flatMap { it.lines }.first { it.text.uppercase().contains(" TIME") }.boundingBox!!
+                val width = bmp.width * 0.70f * 2
+                val row = digits(words(mid).filter {
+                    it.second.exactCenterY() < label.top && it.second.exactCenterX() > width * 0.33f && it.second.exactCenterX() < width * 0.67f
+                }.map { it.first })
+                result.success(if (row.size == 2) "${row[0]},${row[1]},${if (full) "FT" else "LIVE"}" else "?$text")
+            } else {
+                ocr(bmp, 0f, 0f, 0.36f, 0.12f) { top ->
+                    val w = if (top == null) emptyList() else words(top)
+                    val teams = w.filter { it.first.matches(Regex("[A-Z]{3}")) }
+                    val goals = if (teams.size < 2) emptyList() else digits(w.filter {
+                        it.second.left > teams[0].second.left && it.second.left < teams[1].second.left && it != teams[0]
+                    }.map { it.first })
+                    result.success(if (goals.size == 2) "${goals[0]},${goals[1]},LIVE" else "?${top?.text ?: ""}")
+                }
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -102,9 +116,7 @@ class MainActivity: FlutterActivity() {
                     if (bmp == null) {
                         result.success("")
                     } else {
-                        recognizer.process(InputImage.fromBitmap(bmp, 0))
-                            .addOnSuccessListener { result.success(parseScore(it, bmp.width, bmp.height)) }
-                            .addOnFailureListener { result.success("") }
+                        readStrips(bmp, result)
                     }
                 }
                 "ensureOverlay" -> {

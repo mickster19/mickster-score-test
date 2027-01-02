@@ -10,6 +10,13 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.view.animation.AlphaAnimation
+import android.view.animation.Animation
 
 class ShareService : Service() {
     companion object {
@@ -18,10 +25,13 @@ class ShareService : Service() {
         private var button: Button? = null
         private var score = "0 - 0"
         private var confirming = false
+        private var label: TextView? = null
+        private var panel: LinearLayout? = null
 
         fun showScore(s: String) {
             score = s
-            if (!confirming) button?.text = "$s  FINISH"
+            if (!confirming) button?.text = "FINISH"
+            label?.text = " LIVE  $s  "
         }
     }
 
@@ -29,8 +39,7 @@ class ShareService : Service() {
         if (button != null || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this))) return
         score = "0 - 0"; confirming = false; finishRequested = false
         val b = Button(this)
-        b.text = "$score  FINISH"
-        b.alpha = 0.85f
+        b.text = "FINISH"
         b.setOnClickListener {
             if (confirming) {
                 finishRequested = true
@@ -39,7 +48,7 @@ class ShareService : Service() {
             } else {
                 confirming = true
                 b.text = "THIBITISHA $score?"
-                b.postDelayed({ if (confirming) { confirming = false; b.text = "$score  FINISH" } }, 4000)
+                b.postDelayed({ if (confirming) { confirming = false; b.text = "FINISH" } }, 4000)
             }
         }
         @Suppress("DEPRECATION")
@@ -49,8 +58,18 @@ class ShareService : Service() {
             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
             type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT
         )
+        val dot = TextView(this).apply { text = "  ●"; setTextColor(Color.RED); textSize = 18f }
+        dot.startAnimation(AlphaAnimation(1f, 0.15f).apply { duration = 700; repeatMode = Animation.REVERSE; repeatCount = Animation.INFINITE })
+        val t = TextView(this).apply { text = " LIVE  $score  "; setTextColor(Color.WHITE); textSize = 15f; setTypeface(null, Typeface.BOLD) }
+        val box = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply { setColor(Color.parseColor("#E60A0E17")); cornerRadius = 40f; setStroke(2, Color.CYAN) }
+            addView(dot); addView(t); addView(b)
+        }
+        label = t
         params.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-        (getSystemService(WINDOW_SERVICE) as WindowManager).addView(b, params)
+        (getSystemService(WINDOW_SERVICE) as WindowManager).addView(box, params)
+        panel = box
         button = b
     }
     override fun onBind(intent: Intent?): IBinder? = null
@@ -71,7 +90,9 @@ class ShareService : Service() {
         return START_NOT_STICKY
     }
     override fun onDestroy() {
-        button?.let { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(it) }
+        panel?.let { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(it) }
+        panel = null
+        label = null
         button = null
         ready = false
         super.onDestroy()
