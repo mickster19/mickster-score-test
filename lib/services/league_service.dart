@@ -193,4 +193,27 @@ class LeagueService {
       });
     }
   }
+
+  // Marekebisho ya aliyeunda ligi: ongeza tofauti kati ya matokeo mapya na ya zamani
+  static Future<void> correctResult(String matchId, String leagueId, int h, int a) async {
+    final ref = _db.collection('matches').doc(matchId);
+    final m = (await ref.get()).data()!;
+    final oh = (m['home_score'] as num).toInt(), oa = (m['away_score'] as num).toInt();
+    int pts(int x, int y) => x > y ? 3 : (x == y ? 1 : 0);
+    int one(bool b) => b ? 1 : 0;
+    Map<String, dynamic> diff(int x, int y, int ox, int oy) => {
+          'won': FieldValue.increment(one(x > y) - one(ox > oy)),
+          'drawn': FieldValue.increment(one(x == y) - one(ox == oy)),
+          'lost': FieldValue.increment(one(x < y) - one(ox < oy)),
+          'gf': FieldValue.increment(x - ox),
+          'ga': FieldValue.increment(y - oy),
+          'points': FieldValue.increment(pts(x, y) - pts(ox, oy)),
+        };
+    final table = _db.collection('leagues').doc(leagueId).collection('standings');
+    final batch = _db.batch();
+    batch.update(ref, {'home_score': h, 'away_score': a});
+    batch.update(table.doc(m['home_id']), diff(h, a, oh, oa));
+    batch.update(table.doc(m['away_id']), diff(a, h, oa, oh));
+    await batch.commit();
+  }
 }
