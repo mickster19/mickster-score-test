@@ -136,13 +136,14 @@ class LeagueService {
       'eliminated': lType == 'KNOCKOUT' && aScore < hScore,
     });
 
-    final remaining = await _db.collection('matches').where('league_id', isEqualTo: leagueId).where('status', isNotEqualTo: 'FULL_TIME').get();
-    if (remaining.docs.isEmpty) {
+    // Kuchuja ndani ya app ili Firestore isihitaji index
+    final all = await _db.collection('matches').where('league_id', isEqualTo: leagueId).get();
+    if (all.docs.every((d) => d.data()['status'] == 'FULL_TIME')) {
       if (lType == 'KNOCKOUT' && stage != 'FINAL') {
-        final stageMatches = await _db.collection('matches').where('league_id', isEqualTo: leagueId).where('stage', isEqualTo: stage).get();
+        final stageMatches = all.docs.where((d) => d.data()['stage'] == stage);
         List<Map<String, String>> winners = [];
         List<Map<String, String>> losers = [];
-        for (var d in stageMatches.docs) {
+        for (var d in stageMatches) {
           final md = d.data();
           bool homeWon = (md['home_score'] ?? 0) >= (md['away_score'] ?? 0);
           winners.add({'id': homeWon ? md['home_id'] : md['away_id'], 'name': homeWon ? md['home_name'] : md['away_name']});
