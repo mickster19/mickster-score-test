@@ -71,8 +71,8 @@ class _LiveWatchScreenState extends State<LiveWatchScreen> with WidgetsBindingOb
         return;
       }
       if (_inApp) return;
-      final frame = await _screen!.getVideoTracks().first.captureFrame();
-      final seen = await _native.invokeMethod<String>('readScore', frame.asUint8List()) ?? '';
+      final frame = await _screen!.getVideoTracks().first.captureFrame().timeout(const Duration(seconds: 4));
+      final seen = await _native.invokeMethod<String>('readScore', frame.asUint8List()).timeout(const Duration(seconds: 4)) ?? '';
       final p = seen.split(',');
       // Goli moja jipya linakubaliwa mara moja; mengine lazima yaonekane mara mbili
       final oneGoal = p.length == 3 && p[2] == 'LIVE' && (int.parse(p[0]) - _h) + (int.parse(p[1]) - _a) == 1 &&
@@ -90,39 +90,13 @@ class _LiveWatchScreenState extends State<LiveWatchScreen> with WidgetsBindingOb
           _say('UKO LIVE. Score iliyosomwa: $h - $a');
         }
       }
+      if (seen.startsWith('?')) _say('UKO LIVE. Score: $_h - $_a\nSijasoma: ${seen.substring(1)}');
       _last = seen;
     } catch (e) {
       _say('Score haisomeki: $e');
     } finally {
       _busy = false;
     }
-  }
-
-  Future<void> _finishMatch() async {
-    var h = _h, a = _a;
-    Widget row(String name, int v, void Function(int) change) => Row(children: [
-          Expanded(child: Text(name)),
-          IconButton(icon: const Icon(Icons.remove), onPressed: v > 0 ? () => change(v - 1) : null),
-          Text('$v', style: const TextStyle(fontSize: 22)),
-          IconButton(icon: const Icon(Icons.add), onPressed: () => change(v + 1)),
-        ]);
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, set) => AlertDialog(
-          title: const Text('Thibitisha matokeo'),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
-            row(widget.homeName, h, (v) => set(() => h = v)),
-            row(widget.awayName, a, (v) => set(() => a = v)),
-          ]),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('RUDI')),
-            TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('TUMA')),
-          ],
-        ),
-      ),
-    );
-    if (ok == true) await _submit(h, a);
   }
 
   Future<void> _submit(int h, int a) async {
@@ -314,12 +288,6 @@ class _LiveWatchScreenState extends State<LiveWatchScreen> with WidgetsBindingOb
                   : Text(_status, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
             ),
           ),
-          if (widget.isHost)
-            ElevatedButton.icon(
-              onPressed: _finishMatch,
-              icon: const Icon(Icons.flag),
-              label: const Text('MALIZA MECHI'),
-            ),
           StreamBuilder<DatabaseEvent>(
             stream: FirebaseService.rtdb.ref('live_scores/${widget.matchId}').onValue,
             builder: (ctx, snap) {
